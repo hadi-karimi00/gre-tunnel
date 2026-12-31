@@ -17,8 +17,8 @@ python3 -c 'import sys; assert sys.version_info >= (3,9)'
 for tool in ip ping openssl systemctl; do command -v "$tool" >/dev/null; done
 install -d -m755 /opt/gozar /opt/gozar/web
 install -d -m700 /etc/gozar /etc/gozar/frp
-install -m644 native.py speed.py engine.py frp.py server.py gre-tunnel.sh /opt/gozar/
-install -m644 web/{index.html,guide.html,style.css,app.js,methods.js,guide.js,font.woff2,OFL.txt} /opt/gozar/web/
+install -m644 native.py speed.py engine.py frp.py broken.py gateway.py server.py gre-tunnel.sh /opt/gozar/
+install -m644 web/{index.html,guide.html,guide-en.html,guide-en.js,link.js,locale.js,style.css,panel.css,app.js,methods.js,guide.js,font.woff2,OFL.txt} /opt/gozar/web/
 if [[ ! -s /etc/gozar/token ]]; then
     (umask 077; openssl rand -hex 32 > /etc/gozar/token)
 fi
@@ -32,6 +32,7 @@ Wants=network-online.target
 After=network-online.target
 [Service]
 DynamicUser=yes
+IPAccounting=yes
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict

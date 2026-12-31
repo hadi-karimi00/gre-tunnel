@@ -162,3 +162,16 @@ def inventory():
         result.append(dict(c, kind='native', method='gre', active=owned(c, row) and 'UP' in row.get('flags', []),
                            rx=stats.get('rx', {}).get('bytes', 0), tx=stats.get('tx', {}).get('bytes', 0)))
     return result
+
+
+def service_counters(unit):
+    """Read the whole service, including transport overhead, where cgroup BPF is supported."""
+    raw = run('systemctl', 'show', '-p', 'IPAccounting', '-p', 'IPIngressBytes',
+              '-p', 'IPEgressBytes', unit)
+    props = dict(line.split('=', 1) for line in raw.splitlines() if '=' in line)
+    if props.get('IPAccounting') != 'yes':
+        return {}
+    values = [props.get(k, '') for k in ('IPIngressBytes', 'IPEgressBytes')]
+    if not all(v.isdigit() and int(v) < 2**64-1 for v in values):
+        return {}
+    return dict(rx=int(values[0]), tx=int(values[1]))

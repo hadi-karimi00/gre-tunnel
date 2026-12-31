@@ -26,3 +26,41 @@ const catalog = {
  'game-dup':['هر دو','ارسال نسخهٔ تکراری دیتاگرام برای کاهش وقفه','برای افت لحظه‌ای با پهنای باند کافی. هزینهٔ ترافیک می‌تواند نزدیک دو برابر شود.'],
  'game-kcp':['معکوس','انتقال پورت بازی با Fast-KCP بدون رابط TUN','برای بار تعاملی روی UDP. بازفرست و نوسان را در ساعت شلوغ با حالت ساده مقایسه کنید.']
 };
+catalog.bn=['هر دو','BrokenNode • انتقال پورت بین دو سرور','ساخت مستقل با هفت انتقال TCP، MTCP، MPTCP، WS، TCPNoMux، KCP و SCTP با احراز اصالت AEAD. نصب اختیاری است.'];
+const bnMethods={
+ tcp:'گزینهٔ شروع برای سرویس‌های TCP با یک اتصال مشترک بین دو سرور.',
+ mtcp:'چند اتصال موازی برای کاربران هم‌زمان. با TCP از نظر نوسان و مصرف پردازنده مقایسه کنید.',
+ mptcp:'تجربی و نیازمند Multipath TCP فعال در کرنل هر دو سمت. با یک مسیر ممکن است مزیتی نداشته باشد.',
+ ws:'WebSocket با چند جریان. مسیر باید اتصال طولانی WebSocket را بپذیرد.',
+ tcpnomux:'برای هر اتصال کاربر یک اتصال مجزا می‌گیرد. تعداد فایل‌ها و مصرف حافظه را کنترل کنید.',
+ kcp:'از UDP برای ارتباط بین سرورها استفاده می‌کند. افت و مصرف ترافیک ناشی از بازفرست را بسنجید.',
+ sctp:'نیازمند پشتیبانی SCTP روی هر دو کرنل و مجاز بودن SCTP در شبکه است.'
+};
+const hintsEN={
+ native:'Your original point-to-point GRE script. Use IP protocol 47. Provide encryption at the service layer.',
+ frp:'Reverse TCP or UDP forwarding. TLS and a shared token protect the control connection. Each pair gets its own port.',
+ bn:'Optional binary. Seven stream transports with authenticated encryption and both directions.',
+ ipip:'Low overhead kernel IPv4 transport. Raw IP protocol 4 requires a permitted path and provides no encryption.',
+ gre:'Engine-managed GRE with automatic addressing. For your own subnet use Original GRE.',
+ xgre:'Keyed GRE with multiple lanes. Keys distinguish paths and do not provide confidentiality.',
+ wireguard:'Encrypted private network over UDP. Requires kernel WireGuard and the user tools.',
+ eoip:'Layer 2 Ethernet over GRE for bridging or MikroTik. Check for network loops.',
+ vxlan:'Layer 2 segments over UDP. Match the VNI and account for encapsulation overhead.',
+ tcp:'Individual TCP connections for ordinary web and stream services.',
+ tcpmux:'Multiple streams over shared TCP. Efficient for short sessions, sensitive to shared loss.',
+ ws:'WebSocket transport for infrastructure with HTTP Upgrade support.',
+ wsmux:'Multiple streams per WebSocket. Test idle timeouts and shared packet loss.',
+ wss:'WebSocket over TLS. Check the listener identity when pairing.',
+ wssmux:'Multiplexed WebSocket over TLS. Large transfers may delay other sessions.',
+ udp:'KCP over UDP. Retransmission can increase bandwidth and latency.',
+ 'quic-datagram':'QUIC datagrams for interactive traffic. Requires UDP and a pinned listener.',
+ atlas:'TCP and UDP on one port. Allow both protocols between your servers.',
+ helios:'One pinned TLS 1.3 connection carries TCP and UDP. Test shared delays under loss.',
+ faketcp:'An encrypted datagram carrier. It requires a working UDP path.',
+ 'stealth-tcp':'Encrypted multistream TCP, optionally with a tunnel interface. Watch CPU and latency.',
+ 'stealth-ws':'Encrypted WebSocket transport with optional interface. Compare CPU use with TCP.',
+ 'game-udp':'Low overhead UDP for gaming and calls on clean paths.',
+ 'game-fec':'Redundancy for scattered loss at the cost of bandwidth.',
+ 'game-dup':'Duplicate packets to reduce the impact of short loss bursts. Higher traffic cost.',
+ 'game-kcp':'Fast KCP port forwarding without a TUN device. Compare jitter under load.'
+};

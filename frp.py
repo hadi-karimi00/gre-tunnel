@@ -8,7 +8,7 @@ import shutil
 import socket
 import time
 
-from native import addr, name_of, require, run, local_ips
+from native import service_counters, addr, name_of, require, run, local_ips
 
 ROOT = Path('/etc/gozar/frp')
 BINS = Path('/opt/gozar')
@@ -138,6 +138,6 @@ def inventory():
     for path in ROOT.glob('*/meta.json'):
         c = read(path.parent.name)
         state = run('systemctl', 'show', '-p', 'ActiveState', '--value', unit(c)).strip()
-        out.append(dict(c, kind='frp', method='frp-' + c['protocol'], active=state == 'active',
+        out.append(dict(c, **service_counters(unit(c)), kind='frp', method='frp-' + c['protocol'], active=state == 'active',
                         local_ip=c[c['role']], remote_ip=c['kharej' if c['role'] == 'iran' else 'iran']))
     return out

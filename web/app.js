@@ -3,8 +3,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const b = s => '<bdi dir="ltr">'+esc(s)+'</bdi>';
 const opt = (v, label=v) => '<option value="'+esc(v)+'">'+esc(label)+'</option>';
-const fa = n => Number(n).toLocaleString('fa-IR',{maximumFractionDigits:2});
-const pages = {home:'مدیریت تانل‌ها',new:'ساخت تانل',lab:'تست و مقایسه',library:'راهنمای روش‌ها'};
+const fa = n => Number(n).toLocaleString(english?'en-US':'fa-IR',{maximumFractionDigits:2});
+const ask=s=>window.confirm(tr(s));
+const pages = {overview:'نمای کلی ترافیک',suite:'C-Tunnel',home:'تانل‌ها',new:'ساخت تانل',lab:'تست و مقایسه',library:'راهنمای روش‌ها'};
 let key='', state={}, tab='home', kind='native', timer, lastReport='', busy=false;
 const samples=new Map();
 function toast(message,error=false){
@@ -48,25 +49,82 @@ function show(page){
 }
 function choose(value){
   show('new');
-  builder(value==='native'||value==='frp'||value==='import'||value==='ct'?value:'ct',value);
+  builder(value==='native'||value==='bn'||value==='frp'||value==='import'||value==='ct'?value:'ct',value);
 }
 function size(n){
   const i=Math.min(4,Math.floor(Math.log(Math.max(1,n))/Math.log(1024)));
   return fa(n/1024**i)+' '+['B','KB','MB','GB','TB'][i];
 }
+const series=new Map(),historyRates=[];
+function speedClass(n,active=true){
+  return !active?'off':n==null?'unknown':n>=100?'fast':n>=10?'steady':n>0?'slow':'idle';
+}
+function rateText(v){
+  return v==null?'—':(v>0&&v<.01?'<0.01':v.toFixed(2))+' Mbps';
+}
+function sample(rows,now=performance.now()){
+  const keys=new Set();
+  for(const t of rows){
+    const id=t.kind+'/'+t.name;
+    keys.add(id);
+    const prev=series.get(id);
+    const duration=prev?(now-prev.now)/1000:0;
+    const valid=prev&&duration>0&&duration<20&&prev.active&&t.active;
+    const rate=(v,last)=>valid&&Number.isFinite(v)&&Number.isFinite(last)&&v>=last?(v-last)*8/duration/1e6:null;
+    const rx=rate(t.rx,prev?.rx),tx=rate(t.tx,prev?.tx);
+    const points=valid?prev.points.slice(-59):[];
+    if(rx!=null&&tx!=null)points.push([rx,tx]);
+    t.speed={rx,tx,points};
+    series.set(id,{rx:t.rx,tx:t.tx,active:t.active,now,points});
+  }
+  for(const id of series.keys())if(!keys.has(id))series.delete(id);
+  const measured=rows.filter(t=>t.speed.rx!=null&&t.speed.tx!=null);
+  const pair=['rx','tx'].map(k=>measured.length?measured.reduce((n,t)=>n+t.speed[k],0):null);
+  if(measured.length)historyRates.push(pair);
+  if(historyRates.length>60)historyRates.shift();
+  return pair;
+}
+function plot(points,large=false){
+  if(points.length<2)return large?'<p>منتظر نمونه‌های ترافیک…</p>':'';
+  const max=Math.max(.001,...points.flat()), w=600,h=large?200:65;
+  const lines=[0,1].map(k=>{
+    const coords=points.map((a,i)=>[i*w/(points.length-1),h/2+(k?1:-1)*a[k]*(h/2-3)/max]);
+    const d='M'+coords.map(a=>a.map(v=>v.toFixed(1)).join(',')).join(' L');
+    return '<path class="area'+k+'" d="'+d+' L600,'+h/2+' H0 Z"/><path class="curve'+k+'" d="'+d+'"/>';
+  }).join('');
+  return '<svg class="plot" viewBox="0 0 600 '+h+'" preserveAspectRatio="none" aria-hidden="true"><path class="base" d="M0,'+h/2+'H600"/>'+lines+'</svg>';
+}
+function cube(status){
+  return '<svg class="cube '+status+'" viewBox="0 0 90 94" aria-hidden="true"><path class="shadow" d="M7 67L45 47 83 67 45 87Z"/><g stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path fill="currentColor" fill-opacity=".09" d="M12 25 45 7 78 25 78 61 45 80 12 61Z"/><path fill="currentColor" fill-opacity=".48" d="M12 25 45 7 78 25 45 44Z"/><path fill="currentColor" fill-opacity=".22" d="M12 25 45 44 45 80 12 61Z"/><path fill="none" d="M45 80V44L78 25M19 48l19 11M19 54l19 11M52 62l4-2m4-2 4-2m4-2 4-2" /><path fill="none" opacity=".4" d="M23 20l33 18M34 14l33 18M23 31l33-18M34 37l33-18"/></g></svg>';
+}
+function diagram(t){
+  const {rx,tx}=t.speed, left=speedClass(tx,t.active),right=speedClass(rx,t.active);
+  const status=speedClass(rx==null||tx==null?null:rx+tx,t.active);
+  const side=(klass,ip,label)=>'<div class="end">'+cube(klass)+'<small>'+label+'</small>'+b(ip||'—')+'</div>';
+  return '<div class="diagram">'+side(right,t.local_ip,t.role==='iran'?'ایران':'خارج')+
+    '<div class="pathway '+status+'"><div class="through">'+b(rateText(rx))+' ↓</div><div class="track"><i></i><i></i><i></i></div><div class="through">'+b(rateText(tx))+' ↑</div></div>'+
+    side(left,t.remote_ip,t.role==='iran'?'خارج':'ایران')+'</div>';
+}
+let totals=[null,null];
 function list(){
   const rows=state.tunnels, active=rows.filter(t=>t.active).length;
-  $('stats').innerHTML=[['همهٔ تانل‌ها',fa(rows.length)],['فعال محلی',fa(active)],['دریافت ثبت‌شده',size(rows.reduce((n,t)=>n+(t.rx||0),0))],['ارسال ثبت‌شده',size(rows.reduce((n,t)=>n+(t.tx||0),0))]].map(([label,v])=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>').join('');
+  document.querySelector('.hero').hidden=rows.length>0;
+  $('live').textContent=tr('به‌روز در')+' '+new Date().toLocaleTimeString(english?'en-GB':'fa-IR');
+  $('stats').innerHTML=[['فعال محلی',active+' / '+rows.length],['↓ دریافت لحظه‌ای',rateText(totals[0])],['↑ ارسال لحظه‌ای',rateText(totals[1])],['حجم ثبت‌شده',size(rows.reduce((n,t)=>n+(t.rx||0)+(t.tx||0),0))]].map(([label,v])=>'<div><small>'+label+'</small><strong>'+esc(v)+'</strong></div>').join('');
+  $('chart').innerHTML='<div class="chartlabels">'+b('↓ '+rateText(totals[0]))+' '+b('↑ '+rateText(totals[1]))+'</div>'+plot(historyRates,true);
+  $('byTunnel').innerHTML='<table><tr><th>نام</th><th>روش</th><th>سرعت دریافت</th><th>سرعت ارسال</th><th>کل دریافت</th><th>کل ارسال</th></tr>'+
+    rows.map(t=>'<tr>'+[t.name,t.method,rateText(t.speed.rx),rateText(t.speed.tx),t.rx==null?'—':size(t.rx),t.tx==null?'—':size(t.tx)].map(v=>'<td>'+b(v)+'</td>').join('')+'</tr>').join('')+'</table>';
   $('list').innerHTML=rows.map((t,i)=>{
     if($('filter').value!=='all' && t.active!==($('filter').value==='up'))return '';
+    if(![t.name,t.method,t.local_ip,t.remote_ip].join(' ').toLowerCase().includes($('search').value.toLowerCase().trim()))return '';
     const btn=(op,text)=>'<button data-row="'+i+'" data-op="'+op+'" class="'+(op==='delete'?'danger':'')+'">'+text+'</button>';
     const gre=t.kind==='native', ct=t.kind==='ct';
-    const extra=gre?b(t.inside+' → '+t.peer)+' · '+b('MTU '+t.mtu):ct?b((t.ports||[]).join(', '))+' '+(t.reverse?'معکوس':'مستقیم'):b(t.public+' → '+t.target);
-    return '<article class="box"><div class="row between"><h3>'+b(t.name)+'　<span class="chip">'+(gre?'GRE اصلی':ct?'C-Tunnel / '+esc(t.method):esc(t.method))+'</span></h3><span class="chip '+(t.active?'good':'')+'">'+(t.active?'● فعال':'○ غیرفعال')+'</span></div>'+
-      '<p>'+(t.role==='iran'?'ایران':'خارج')+'　'+b(t.local_ip+' → '+(t.remote_ip||'…'))+'</p><div>'+extra+'</div>'+
-      (t.rx!=null?'<small>'+b('↓ '+size(t.rx)+'   ↑ '+size(t.tx))+'</small>':'')+
-      '<div class="row">'+(t.active?btn('stop','قطع'):btn('start','وصل'))+
-      (gre?btn('status','تست اصلی')+btn('lab','پینگ و سرعت')+btn('pair','تنظیم سمت مقابل'):ct?btn('pair','لینک اتصال')+btn('inspect','جزئیات و پینگ')+btn('restart','راه‌اندازی مجدد'):btn('test','تست پورت')+(t.role==='iran'?btn('pair','کد اتصال'):''))+btn('delete','حذف')+'</div></article>';
+    const extra=t.kind==='bn-existing'?'مدیر اصلی':gre?b(t.inside+' → '+t.peer)+' · '+b('MTU '+t.mtu):ct?b((t.ports||[]).join(', '))+' '+(t.reverse?'معکوس':'مستقیم'):b(t.public+' → '+t.target);
+    return '<article class="box tunnel"><div class="row between"><h3>'+b(t.name)+'　<span class="chip">'+(gre?'GRE اصلی':ct?'C-Tunnel / '+esc(t.method):esc(t.method))+'</span></h3><span class="chip '+(t.active?'good':'bad')+'">'+(t.active?'● فعال':'○ قطع')+'</span></div>'+
+      diagram(t)+'<div class="miniPlot">'+plot(t.speed.points)+'</div><div class="row between meta"><small>'+extra+'</small>'+
+      (t.rx!=null?'<small>'+b('↓ '+size(t.rx)+'   ↑ '+size(t.tx))+'</small>':'<small>شمارنده در دسترس نیست</small>')+'</div>'+
+      '<div class="row actions">'+(t.active?btn('stop','قطع'):btn('start','وصل'))+
+      (gre?btn('status','تست اصلی')+btn('lab','پینگ و سرعت')+btn('pair','کد اتصال'):ct?btn('pair','لینک اتصال')+btn('inspect','جزئیات و پینگ')+btn('restart','راه‌اندازی مجدد'):t.kind==='bn-existing'?'':t.kind==='bn'?(t.role==='iran'?btn('test','تست سرعت')+btn('pair','کد اتصال'):''):btn('test','تست پورت')+(t.role==='iran'?btn('pair','کد اتصال'):''))+(t.kind==='bn-existing'?'':btn('delete','حذف'))+'</div></article>';
   }).join('')||'<div class="box empty"><h3>تانلی در این فهرست نیست</h3><p>برای شروع، سرور فعلی و آدرس سمت مقابل را مشخص کنید.</p><button data-choose="native">＋ ساخت GRE</button></div>';
 }
 async function refresh(){
@@ -74,6 +132,7 @@ async function refresh(){
   busy=true;
   try{
     state=await api('state');
+    totals=sample(state.tunnels);
     $('host').textContent=state.host+' • '+(state.ips.find(x=>!x.includes(':'))||state.ips[0]||'local');
     $('warnings').innerHTML=state.warnings.map(x=>'<div class="warn">'+esc(x)+'</div>').join('');
     list();
@@ -94,14 +153,40 @@ $('auth').onsubmit=e=>{
     try{await refresh()}catch(e){key='';throw e}
     $('token').value='';$('login').hidden=true;$('shell').hidden=false;
     $('testhost').value=state.ips.find(ip=>!ip.includes(':'))||'';
-    $('catalog').innerHTML=Object.entries(catalog).map(([m,[mode,desc,hint]])=>'<article class="box"><h2>'+b(m==='native'?'GRE':m)+'　<span class="chip">'+mode+'</span></h2><h3>'+desc+'</h3><p>'+hint+'</p><button data-choose="'+m+'">تنظیم این روش ←</button></article>').join('');
+    $('catalog').innerHTML=Object.entries(catalog).map(([m,[mode,desc,hint]])=>'<article class="box"><h2>'+b(m==='native'?'GRE':m)+'　<span class="chip">'+mode+'</span></h2><h3>'+desc+'</h3><p>'+hint+'</p><button data-choose="'+m+'">تنظیم این روش ←</button>　<a href="/guide.html#steps-'+m+'">راهنمای مرحله‌ای</a></article>').join('');
     show(location.hash==='#library'?'library':'home');
   });
 };
-$('logout').onclick=()=>location.reload();
+$('logout').onclick=async()=>{try{await api('logout')}finally{location.reload()}};
+$('search').oninput=list;
+$('theme').onclick=()=>{
+  const light=document.body.classList.toggle('light');
+  localStorage.setItem('appearance',light?'light':'dark');
+  $('theme').textContent=light?'☾':'☀';
+};
+if(localStorage.getItem('appearance')==='light')$('theme').click();
+$('openSuite').onclick=e=>work(e.currentTarget,async()=>{
+  let panel=await api('panel',{action:'status'});
+  if(panel.service!=='active'){
+    if(!ask('پنل رسمی در حالت دسترسی محلی راه‌اندازی شود؟ فهرست دسترسی به لوپ‌بک و نشست به ۱۵ دقیقه تنظیم می‌شود.'))return;
+    await api('panel',{action:'start'});
+    await new Promise(resolve=>setTimeout(resolve,1300));
+  }
+  $('suiteFrame').src=await api('embedded');
+  $('suiteFrame').hidden=$('suiteBar').hidden=false;
+  $('suiteIntro').hidden=true;
+});
+$('closeSuite').onclick=()=>{
+  $('suiteFrame').removeAttribute('src');
+  $('suiteFrame').hidden=$('suiteBar').hidden=true;
+  $('suiteIntro').hidden=false;
+};
+$('stopSuite').onclick=e=>work(e.currentTarget,async()=>{
+  if(ask('سرویس وب C-Tunnel متوقف شود؟')){await api('panel',{action:'stop'});$('closeSuite').click()}
+});
 $('refresh').onclick=e=>work(e.currentTarget,refresh);
 $('filter').onchange=list;
-setInterval(()=>{if(key&&tab==='home'&&!document.hidden&&!$('dialog').open)work(null,refresh)},15000);
+setInterval(()=>{if(key&&['home','overview'].includes(tab)&&!document.hidden&&!$('dialog').open&&!document.querySelector('#list button:active'))work(null,refresh)},3000);
 function field(name,title,value='',type='text',rules='required'){
   return '<label>'+title+'<input dir="ltr" name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+rules+'></label>';
 }
@@ -126,10 +211,21 @@ function builder(type,initial){
     f.role.onchange=()=>{if(['gre-kh','gre-ir'].includes(f.namedItem('name').value))f.namedItem('name').value=f.role.value==='iran'?'gre-kh':'gre-ir';route()};
     f.prefix.oninput=route;route();
   } else if(kind==='import'){
-    area.innerHTML='<h2>اتصال سمت دوم</h2><p>کد GRE، کد FRP یا لینک C-Tunnel را فقط از سرور خودتان بگیرید. کد GRE فرم را آماده می‌کند و پیش از ساخت می‌توانید نام را تغییر دهید.</p><label>لینک خصوصی<textarea required name="link" dir="ltr" placeholder="gre://…   /   ctunnel://…   /   frp://…"></textarea></label>';
+    area.innerHTML='<h2>اتصال سمت دوم</h2><p>کد GRE، کد FRP، کد BrokenNode یا لینک C-Tunnel را فقط از سرور خودتان بگیرید. کد GRE فرم را آماده می‌کند و پیش از ساخت می‌توانید نام را تغییر دهید.</p><label>لینک خصوصی<textarea required name="link" dir="ltr" placeholder="gre://…   /   ctunnel://…   /   frp://…"></textarea></label>';
   } else if((kind==='frp'&&!state.frp)||(kind==='ct'&&!Object.keys(state.methods).length)){
     area.innerHTML='<p class="warn">موتور در دسترس نیست. از پوشهٔ پروژه روی هر دو سرور نصب کامل را اجرا کنید.</p><code>sudo bash install.sh --full</code><a href="/guide.html">راهنما و نصب آفلاین</a>';
     $('plan').hidden=$('save').hidden=true;
+  } else if(kind==='bn'){
+    area.innerHTML='<h2>BrokenNode • انتقال پورت</h2><p>از ایران شروع کنید. کلید AEAD خودکار است. کد خصوصی bn:// را در پنل خارج ← اتصال سمت دوم وارد کنید.</p><a href="/guide.html#steps-bn">راهنمای مرحله‌ای</a>';
+    if(!state.bn){
+      area.innerHTML+='<p class="warn">هستهٔ این افزونه فقط به شکل فایل اجرایی منتشر شده است. در صورت اعتماد، آن را در پوشهٔ پروژه روی هر دو سرور نصب کنید.</p><code>sudo bash add-brokennode.sh</code>';
+      $('save').hidden=true;
+    }else{
+      area.innerHTML+='<div class="grid">'+name+select('transport','روش',Object.keys(bnMethods).map(m=>opt(m)).join(''))+select('direction','جهت',opt('reverse','معکوس')+opt('direct','مستقیم'))+field('iran','آی‌پی ایران',iran)+field('kharej','آی‌پی خارج')+field('control','پورت ارتباط',8443,'number')+field('public','پورت عمومی ایران',50758,'number')+field('target','پورت مقصد خارج',50758,'number')+'</div><p id="bnHint"></p>';
+      const transport=$('builder').elements.transport;
+      transport.onchange=()=>$('bnHint').textContent=bnMethods[transport.value];
+      transport.onchange();
+    }
   } else if(kind==='frp'){
     area.innerHTML='<h2>FRP معکوس</h2><p>ساخت را روی ایران آغاز کنید. کد خصوصی را در پنل خارج ← اتصال سمت دوم وارد کنید. پورت عمومی ایران به سرویس محلی خارج منتقل می‌شود.</p><div class="grid">'+name+select('protocol','نوع ترافیک',opt('tcp')+opt('udp'))+field('iran','آی‌پی ایران',iran)+field('kharej','آی‌پی خارج')+field('control','پورت کنترل TCP',7000,'number')+field('public','پورت عمومی ایران',50758,'number')+field('target','پورت محلی خارج',50758,'number')+'</div>';
   } else{
@@ -140,6 +236,8 @@ function builder(type,initial){
       const v=f.method.value,m=state.methods[v];
       f.direction.innerHTML=(m.direct_available?opt('direct','مستقیم'):'')+(m.reverse_available?opt('reverse','معکوس'):'');
       $('methodHint').textContent=(catalog[v]||[null,m.title,m.summary]).slice(1).join(' • ');
+      $('methodHint').append(' ');
+      const guide=document.createElement('a');guide.href='/guide.html#steps-'+v;guide.textContent='راهنمای مرحله‌ای';$('methodHint').append(guide);
     };f.method.onchange();
   }
 }
@@ -170,11 +268,11 @@ $('builder').onsubmit=e=>{
     if(type==='import'){
       if(c.link.startsWith('gre://'))return fillPeer(c.link);
       const preview=await api('preview',c);
-      if(!confirm('این تنظیمات ممکن است اتصال قبلی همان سرور را به‌روز کند. اعمال شود؟\n'+JSON.stringify(preview,null,2)))return;
+      if(!ask(tr('این تنظیمات ممکن است اتصال قبلی همان سرور را به‌روز کند. اعمال شود؟')+'\n'+JSON.stringify(preview,null,2)))return;
       result=await api('import',c);
     }else{
       if(type==='ct')await api('plan',{config:c});
-      if(!confirm('تانل '+c.name+' روی همین سرور ساخته شود؟'))return;
+      if(!ask(english?'Create '+c.name+' on this server?':'تانل '+c.name+' روی همین سرور ساخته شود؟'))return;
       result=await api('create',{config:c,kind:type});
     }
     $('formarea').replaceChildren();
@@ -182,7 +280,7 @@ $('builder').onsubmit=e=>{
     if(type==='ct'){
       if(result.warning)toast(result.warning,true);
       display('لینک اتصال سمت دوم',await api('pair',{kind:type,name:c.name}),true);
-    }else if(type==='frp')display('کد اتصال سمت خارج',result,true);
+    }else if(type==='frp'||type==='bn')display('کد اتصال سمت خارج',result,true);
     else if(type==='native')display('کد GRE برای سمت مقابل',peer(c),true);
     else toast('تنظیمات اعمال شد. وضعیت و پینگ را بررسی کنید.');
   });
@@ -215,7 +313,7 @@ document.addEventListener('click',e=>{
   const t=state.tunnels[row];
   if(op==='lab'){show('lab');$('greList').value=t.name;return}
   if(op==='pair'&&t.kind==='native'){display('کد GRE برای سمت مقابل',peer(t),true);return}
-  if(['stop','restart','delete'].includes(op)&&!confirm(btn.textContent+' '+t.name+' روی همین سرور؟'+(op==='delete'?' تنظیمات حذف می‌شود.':'')))return;
+  if(['stop','restart','delete'].includes(op)&&!ask(btn.textContent+' '+t.name+' '+tr('روی همین سرور؟')+(op==='delete'?' '+tr('تنظیمات حذف می‌شود.'):'')))return;
   work(btn,async()=>{
     const result=await api(op,{name:t.name,kind:t.kind});
     if(['status','test','pair','inspect'].includes(op))display(btn.textContent,result,op==='pair');
@@ -236,7 +334,7 @@ function table(rows){
   if(!rows.length)return '';
   const best=(label,eligible,score)=>{
     const row=rows.filter(r=>r.ok&&eligible(r)).sort((a,b)=>score(a)-score(b))[0];
-    return row?'<p>'+label+' • '+b(row.method+' / '+row.mode)+'</p>':'';
+    return row?'<p>'+tr(label)+' • '+b(row.method+' / '+row.mode)+'</p>':'';
   };
   return '<div class="tablewrap"><table><tr><th>روش</th><th>جهت</th><th>تأخیر ms</th><th>نوسان ms</th><th>افت %</th><th>دریافت Mbps</th><th>ارسال Mbps</th></tr>'+
     rows.map(r=>'<tr><td>'+b(r.method)+(r.ok?'':' ⚠')+'</td><td>'+esc(r.mode)+'</td>'+['rtt','jitter','loss','down','up'].map(k=>'<td>'+(r[k]==null?'—':fa(r[k]))+'</td>').join('')+'</tr>').join('')+'</table></div>'+
@@ -274,7 +372,12 @@ $('extras').addEventListener('click',e=>{
   const btn=e.target.closest('button');
   if(!btn)return;
   const {tool,panel}=btn.dataset;
-  if(panel==='start'&&!confirm('پنل رسمی شروع شود؟ اگر خاموش باشد، فهرست مجاز آن به لوپ‌بک و نشست به ۱۵ دقیقه تغییر می‌کند.'))return;
-  if(panel==='stop'&&!confirm('پنل رسمی C-Tunnel متوقف شود؟'))return;
+  if(panel==='start'&&!ask('پنل رسمی شروع شود؟ اگر خاموش باشد، فهرست مجاز آن به لوپ‌بک و نشست به ۱۵ دقیقه تغییر می‌کند.'))return;
+  if(panel==='stop'&&!ask('پنل رسمی C-Tunnel متوقف شود؟'))return;
   work(btn,async()=>display(btn.textContent,tool?await api('diagnose',{tool}):await api('panel',{action:panel})));
 });
+document.querySelectorAll('.language').forEach(button=>button.addEventListener('click',()=>{
+  if(state.tunnels)list();
+  if(samples.size)$('speeds').innerHTML=table([...samples.values()]);
+  if(tab==='lab'){lastReport='';work(null,readReport)}
+}));

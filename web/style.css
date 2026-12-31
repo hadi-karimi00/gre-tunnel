@@ -46,3 +46,14 @@ dialog{inset:0;margin:auto;width:min(620px,95vw);max-height:90vh;color:inherit;o
 .guide{max-width:930px;margin:auto;padding:28px 18px}.guide section{scroll-margin-top:15px}.guide li{margin-bottom:9px}.guide header{background:var(--nav);color:white;border-radius:15px;padding:20px}.guide header a{color:#83f5db}
 @media(max-width:900px){aside{width:175px;padding:22px 10px}.brand small{display:none}main{margin-right:175px;padding:22px}.stats{grid-template-columns:repeat(2,1fr)}.stats>div{margin:0}.hero{padding:20px}.hero .art{width:37%}}
 @media(max-width:700px){aside{position:static;width:auto;padding:10px 12px 12px}.brand{margin:0 4px 8px;font-size:24px}.brand svg{width:32px;height:32px}#logout{position:absolute;left:12px;top:7px}nav{display:flex;justify-content:space-between;gap:2px}nav button,nav a{font-size:12px;padding:6px 5px;flex-direction:column;gap:0;white-space:nowrap}main{margin:0;padding:16px}h1{font-size:21px}h2{font-size:18px}.hero h2{font-size:21px}.hero .art{display:none}.grid,#catalog{grid-template-columns:1fr}.box{padding:16px}.row button,button,.tabs button{padding:8px 11px;font-size:13px}.stats strong{font-size:20px}.stats{gap:9px;margin:13px 0}.stats>div{padding:11px 14px}.guide{padding:12px}.guide header{padding:13px}.guide ol{padding-right:20px}#host{font-size:12px}header{gap:6px}#auth{padding-inline:19px}}
+#walkMethod{width:auto;max-width:100%;margin-bottom:10px}
+.walkintro{background:#e5f7f1;border-radius:12px;padding:14px 20px;margin:6px 0 16px}
+.walkintro h3,.walkintro p{margin:0}
+#walk ol{list-style:none;padding:0;counter-reset:step}
+#walk li{position:relative;padding-inline-start:50px;counter-increment:step;margin-bottom:15px}
+#walk li:before{content:counter(step,persian);position:absolute;right:0;top:2px;color:white;background:var(--teal);width:32px;height:32px;border-radius:50%;text-align:center;line-height:32px}
+#walk li div{color:var(--muted)}
+@media(min-width:1120px){#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:15px}#list .box{margin:0}#list .empty{grid-column:span 2}#list .row button{font-size:13px;padding:7px 10px}}
+html[lang=en] #walk li:before{left:0;right:auto;content:counter(step)}
+html[lang=en] .guide{font-family:system-ui,sans-serif}
+html[lang=en] .guide ol{padding-left:0}

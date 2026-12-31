@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="fa" dir="rtl">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>گذر | مدیریت تانل</title><link rel="stylesheet" href="/style.css">
-<script defer src="/methods.js"></script><script defer src="/app.js"></script></head>
+<title>گذر | مدیریت تانل</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/panel.css">
+<script defer src="/methods.js"></script><script defer src="/locale.js"></script><script defer src="/app.js"></script></head>
 <body>
 <svg class="defs" xmlns="http://www.w3.org/2000/svg"><defs>
 <symbol id="logo" viewBox="0 0 42 42"><path fill="currentColor" d="M3 36V20a18 18 0 0 1 36 0v16h-7V20a11 11 0 1 0-22 0v16zm12 0V20a6 6 0 0 1 12 0v16h-5V21h-2v15z"/></symbol>
@@ -20,7 +20,7 @@
 </symbol>
 </defs></svg>
 <div id="login">
- <form id="auth" class="box">
+ <button class="language loginLang" type="button">EN</button><form id="auth" class="box">
  <svg class="art"><use href="#network"/></svg>
  <div class="brand"><svg><use href="#logo"/></svg>گذر</div>
  <h1>ورود به پنل تانل</h1><p>کلید ورود را از ترمینال همین سرور بگیرید.</p>
@@ -34,27 +34,35 @@
 <aside>
  <div class="brand"><svg><use href="#logo"/></svg>گذر <small>پنل تانل</small></div>
  <nav>
+ <button data-tab="overview"><span>◫</span>نمای کلی</button>
  <button data-tab="home"><span>▦</span>تانل‌ها</button>
  <button data-tab="new"><span>＋</span>ساخت تانل</button>
  <button data-tab="lab"><span>◴</span>تست سرعت</button>
  <button data-tab="library"><span>◫</span>انتخاب روش</button>
+ <button data-tab="suite"><span>⌘</span>C-Tunnel</button>
  <a href="/guide.html"><span>☷</span>راهنما</a>
  </nav>
- <button id="logout">خروج از پنل ↗</button>
+ <div class="legend"><strong>راهنمای سرعت</strong><small>واحد مگابیت بر ثانیه</small>
+<p><i class="fast"></i>۱۰۰ و بیشتر</p><p><i class="steady"></i>۱۰ تا ۱۰۰</p><p><i class="slow"></i>کمتر از ۱۰</p><p><i class="idle"></i>بدون ترافیک</p><p><i class="off"></i>قطع</p>
+</div><button id="logout">خروج از پنل ↗</button>
 </aside>
 <main>
 <header><div><small id="host" dir="ltr"></small><h1 id="title"></h1></div>
-<div class="row"><button id="refresh" title="به‌روزرسانی" aria-label="به‌روزرسانی">↻</button>
+<div class="row"><div class="tones"><button data-color="mint" title="Mint" aria-label="Mint"></button><button data-color="blue" title="Blue" aria-label="Blue"></button><button data-color="iris" title="Violet" aria-label="Violet"></button><button data-color="rose" title="Rose" aria-label="Rose"></button><button data-color="gold" title="Gold" aria-label="Gold"></button></div><button class="language" type="button">EN</button><button id="theme" title="روشن یا تیره" aria-label="تغییر پوسته">☀</button><button id="refresh" title="به‌روزرسانی" aria-label="به‌روزرسانی">↻</button>
 <button class="primary" data-tab="new">＋ تانل جدید</button></div></header>
 <div id="warnings"></div>
+<section id="overview" hidden><div class="box"><div class="row between"><h2>ترافیک لحظه‌ای تانل‌ها</h2><span class="chip good">● زنده</span></div><div id="chart"></div><p class="hint">مجموع نرخ ثبت‌شدهٔ رابط‌ها و سرویس‌های قابل اندازه‌گیری در این نشست، تا ۶۰ نمونهٔ اخیر</p></div><div id="byTunnel" class="box tablewrap"></div></section>
+<section id="suite" hidden><div class="box" id="suiteIntro"><h2>همهٔ امکانات C-Tunnel در گذر</h2><p>از همین صفحه به نمای کلی، نمودارها، مدیریت، انتقال پورت، سهمیه، تست اتصال، بکاپ، ربات و تنظیمات موتور دسترسی دارید. ورود به این بخش به کد پنل رسمی از منوی Web Panel نیاز دارد.</p><code>sudo ctunnel</code><p>گذر دسترسی برنامه را به لوپ‌بک محدود می‌کند. سرویس رسمی روی همهٔ رابط‌ها گوش می‌دهد. پورت آن را در فایروال عمومی نکنید.</p><button class="primary" id="openSuite">شروع و نمایش در همین پنل ←</button></div>
+<div class="row" id="suiteBar" hidden><button id="closeSuite">بستن بخش</button><button id="stopSuite">توقف پنل موتور</button><small>نشست پنل رسمی مستقل است. پیش از خروج، از این بخش هم خارج شوید.</small></div>
+<iframe id="suiteFrame" title="پنل کامل C-Tunnel" hidden></iframe></section>
 <section id="home">
 <div class="hero"><div><small>روش پیشنهادی</small><h2>تانل GRE ایران و خارج</h2>
 <p>اتصال نقطه‌به‌نقطه با اسکریپت اصلی شما</p>
 <button data-choose="native">ساخت GRE ←</button> <a href="/guide.html#gre">مراحل اتصال</a></div>
 <svg class="art"><use href="#network"/></svg></div>
 <div class="stats" id="stats"></div>
-<div class="row between"><h2>فهرست تانل‌ها</h2><select id="filter" aria-label="فیلتر وضعیت"><option value="all">همه وضعیت‌ها</option><option value="up">فقط فعال</option><option value="down">فقط غیرفعال</option></select></div>
-<p class="hint">وضعیت فعال مربوط به رابط یا سرویس روی همین سرور است. برای بررسی ارتباط دو سمت تست بگیرید.</p>
+<div class="row between filter"><div class="row"><input type="search" id="search" placeholder="جست‌وجوی نام، روش یا IP" aria-label="جست‌وجو"><select id="filter" aria-label="فیلتر وضعیت"><option value="all">همه وضعیت‌ها</option><option value="up">فقط فعال</option><option value="down">فقط غیرفعال</option></select></div><div class="row"><button data-choose="import">ورود با کد</button><button data-choose="native" class="recommend">GRE پیشنهادی</button></div></div>
+<p class="hint"><span id="live"></span> • رنگ مکعب راست نرخ دریافت و چپ نرخ ارسال را نشان می‌دهد. فعال بودن سرویس محلی را با تست مسیر بررسی کنید.</p>
 <div id="list"></div>
 <details class="box" id="extras"><summary>ابزارها و پنل کامل C-Tunnel</summary>
 <p>گزارش‌ها از MCP خوانده می‌شوند. برای ویرایش پیشرفته، بکاپ کامل، سهمیه، زمان‌بندی، پروکسی، ربات و به‌روزرسانی، پنل رسمی را باز کنید.</p>
@@ -62,7 +70,7 @@
 <p class="warn">پنل رسمی جداست. سرویس روی همهٔ رابط‌ها گوش می‌دهد. دسترسی در برنامه به لوپ‌بک محدود می‌شود. در فایروال هم پورت مدیریتی را عمومی نکنید.</p>
 <div class="row"><button data-panel="status">وضعیت پنل</button><button data-panel="start">راه‌اندازی و آدرس اتصال</button><button data-panel="stop">توقف پنل تکمیلی</button></div></details></section>
 <section id="new" hidden>
-<div class="tabs"><button data-choose="native">GRE پیشنهادی</button><button data-choose="ct">C-Tunnel</button><button data-choose="frp">FRP</button><button data-choose="import">اتصال سمت دوم</button></div>
+<div class="tabs"><button data-choose="native">GRE پیشنهادی</button><button data-choose="ct">C-Tunnel</button><button data-choose="frp">FRP</button><button data-choose="bn">BrokenNode</button><button data-choose="import">اتصال سمت دوم</button></div>
 <form id="builder" class="box">
 <div id="formarea"></div>
 <div class="row"><button id="save" class="primary">ساخت و فعال‌سازی</button><button type="button" id="plan">بررسی تنظیمات</button></div>

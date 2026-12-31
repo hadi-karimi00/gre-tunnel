@@ -1,0 +1,51 @@
+<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gozar | Setup and testing</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/panel.css">
+<script defer src="/methods.js"></script><script defer src="/guide-en.js"></script><script defer src="/link.js"></script></head>
+<body><main class="guide">
+<header><h1>From setup to a working client</h1><a href="/">Dashboard</a><a href="/guide.html">فارسی</a></header>
+<section class="box" id="walk"><h2>Step-by-step setup</h2><select id="walkMethod" aria-label="Method"></select><div id="walkBody"></div></section>
+<section class="box" id="install"><h2>1. Install on both hosts</h2>
+<p>Use Debian 12+ or Ubuntu 22.04+ with systemd. The full installation supports amd64 and arm64. Back up your network and panel configuration. Keep console access available. Replace the documentation addresses below with your own addresses.</p>
+<pre>sudo apt-get update &amp;&amp; sudo apt-get install -y git
+git clone https://github.com/hadi-karimi00/gre-tunnel.git
+cd gre-tunnel
+sudo bash install.sh --full
+sudo cat /etc/gozar/token</pre>
+<p>Use --gre-only for the original script alone. For --offline, bring the two release archives listed in README and install the OS dependencies first. On your computer, open the SSH sessions below in separate terminals. Sign in with each host's own key on http://127.0.0.1:9467 and http://127.0.0.1:9468.</p>
+<pre>ssh -NT -L 9467:127.0.0.1:9467 USER@192.0.2.10
+ssh -NT -L 9468:127.0.0.1:9467 USER@198.51.100.20</pre>
+<p class="warn">The dashboard runs as root. Keep the port private and protect pairing codes and backups. Test and setup links passed to the C-Tunnel CLI may be visible to local users. No method guarantees uninterrupted access or protection against intrusion.</p></section>
+<section class="box" id="gre"><h2>2. Original GRE</h2>
+<p>Allow IP protocol 47 between peers. In Iran enter gre-kh, 192.0.2.10 locally, 198.51.100.20 remotely, prefix 10.10.90 and MTU 1390. On the foreign server import the gre:// code, review the reversed addresses, name it gre-ir and confirm. Iran receives .1/30 and the foreign side .2/30. Use a distinct name, private subnet, port and endpoint pair per route.</p>
+<p>Use Original test on both hosts. Stop disables startup. Start enables it. Delete removes local configuration only. Repeat on the peer to retire the pair.</p>
+<pre>ip route get 10.10.90.2
+ping -I gre-kh -M do -s 1362 -c 4 10.10.90.2
+sudo journalctl -u gre-tunnel@gre-kh -n 40</pre>
+<p class="warn">GRE provides no authentication or encryption. The unchanged script enables global forwarding, disables global and interface reverse path filtering, and manages iptables and UFW rules. Removing a tunnel may remove an existing matching rule. Review sysctl settings separately after removal.</p></section>
+<section class="box" id="ct"><h2>3. C-Tunnel</h2>
+<p>Choose a method, local role and direction. For reverse mode start the listener in Iran. Direct mode dials from Iran. Specify both endpoints and use 50758=50758 for the Iran-to-foreign port mapping. Enter comma-separated mappings as needed. Leave the transport port blank to select automatically. Start with auto and use Validate to review the plan. Open the required protocol between peers only.</p>
+<p>Transfer the private ctunnel:// link through Pair the other end. Verify the listener fingerprint for pinned TLS. If you created the dialer first, import the listener's return link. Check the actual forwarded port for transports without a network interface. Avoid binding 3x-ui and the port forward to the same port.</p>
+<p>Open the C-Tunnel tab for the complete embedded manager. Use the independent login code shown by sudo ctunnel → Web Panel, plus TOTP if configured. The gateway requires loopback access, a plain local HTTP upstream and no custom domain. The upstream process listens on all interfaces. Restrict its port in your external firewall. Sign out of both panels. For an external agent use sudo ctunnel mcp --read-only.</p></section>
+<section class="box" id="frp"><h2>4. FRP and BrokenNode</h2>
+<p>Start FRP in Iran. Choose TCP or UDP, control port 7000 and public and target ports 50758. Allow TCP control only from the foreign peer. Import the private frp:// code abroad. Run the destination on 127.0.0.1:50758. One forward is configured per pair. Renew the self-signed certificate by replacing the pair before its one-year expiry. The port check verifies a listener. Test the real application separately.</p>
+<p id="bn">BrokenNode is an optional binary-only engine. If you trust its publisher, run sudo bash add-brokennode.sh on both servers. Choose one of seven stream transports and a unique control port. In Iran select a public and foreign target port. Import the private bn:// code on the foreign node. The server role remains in Iran. In direct mode the foreign side listens. KCP requires UDP, SCTP requires kernel support and MPTCP requires multipath support. Use the speed test from Iran. Existing compatible manager entries support start and stop. Delete them through the original manager.</p></section>
+<section class="box" id="bench"><h2>5. Compare connections</h2>
+<p>GRE transfers 16 MiB per direction. Start a 90-second listener at the other end. Allow TCP 45209 only from the internal peer on the GRE interface. Ping works independently. For C-Tunnel, start the responder in Iran. Enter its IP and private test link on the foreign server, select methods and run the test. Stop the responder afterward. Download is Iran to foreign for this comparison. For calls prioritize low loss, then latency plus jitter. Repeat at peak hours.</p>
+<p>Moving cube colors use recent local byte-counter changes. The right cube represents received traffic and the left transmitted traffic. A dash means no valid sample. Interface, engine and service counters may include different overhead.</p></section>
+<section class="box" id="pg"><h2>6. PasarGuard abroad</h2>
+<p>Follow the <a href="https://docs.pasarguard.org/en">installation guide</a>. Create the administrator. Install the node on the foreign host and enter the reachable node address, node port, node certificate and API key under Nodes. Check status. In the assigned Core, add a VLESS TCP inbound on port 50758, tagged fin-tunnel, with encryption or verified TLS. Restrict direct public access. Add the inbound to a group. Set the Host to the public Iran address and the public user port. Create a user with that group. For the GRE path, create a separate account for the Iran outbound.</p></section>
+<section class="box" id="sanaei"><h2>7. 3x-ui in Iran</h2>
+<p>Follow the <a href="https://github.com/MHSanaei/3x-ui">3x-ui installation guide</a>. Import the dedicated VLESS account into Xray Outbounds as out-fin. Set its address to 10.10.90.2, port 50758. Preserve authentication, encryption and SNI. Test the outbound.</p>
+<p class="warn">Use the foreign public IP 198.51.100.20 as Target Address in both user and subscription inbounds. Only the outbound address uses the foreign internal IP. Leave the IP list empty.</p>
+<p>Create a tunnel inbound on port 50758, network TCP, destination port 50758. Route the actual inbound tag to out-fin before generic rules. Save and restart Xray. Confirm the foreign node can reach its own public service. Keep any application firewall exception limited to the required service. Check GRE traffic counters while using the client.</p>
+<p id="sub">For subscriptions, use a dedicated TLS hostname and subscription-only service. Forward the subscription port, for example 8000, to the foreign public address and route its inbound tag to out-fin. Point subscription DNS to Iran and update the PasarGuard URL prefix. Keep administration and API routes private.</p></section>
+<section class="box" id="link"><h2>8. Prepare the user link</h2><p>Paste a valid VLESS link from the panel. This local tool replaces the public host and port only. Check the certificate name and security parameters.</p>
+<label>VLESS link<textarea id="source" autocomplete="off" spellcheck="false"></textarea></label>
+<div class="grid"><label>Iran address<input id="address" placeholder="192.0.2.10"></label><label>Public port<input id="port" type="number" value="50758"></label></div>
+<button id="generate" class="primary">Prepare link</button> <button id="clear">Clear</button><p id="error"></p><textarea id="result" hidden readonly></textarea><button id="copy" hidden>Copy</button></section>
+<section class="box" id="ping"><h2>9. Verify the configuration</h2>
+<pre>ping -I gre-kh -c 4 10.10.90.2
+timeout 5 bash -c '&lt;/dev/tcp/10.10.90.2/50758'
+ip -s link show gre-kh</pre>
+<p>Import the user link into your client, run Real delay or Test URL against an authorized HTTPS target, then browse through the connection. Confirm the exit IP and inspect both interface counters. If TCP works but the request fails, check UUID, TLS, SNI, time, group membership and routing order. ICMP and TCP alone cannot confirm VLESS authentication.</p></section>
+</main></body></html>
