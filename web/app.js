@@ -126,7 +126,7 @@ function builder(type,initial){
     f.role.onchange=()=>{if(['gre-kh','gre-ir'].includes(f.namedItem('name').value))f.namedItem('name').value=f.role.value==='iran'?'gre-kh':'gre-ir';route()};
     f.prefix.oninput=route;route();
   } else if(kind==='import'){
-    area.innerHTML='<h2>اتصال سمت دوم</h2><p>کد FRP یا لینک C-Tunnel را فقط از سرور خودتان بگیرید. برای GRE، اطلاعات «تنظیم سمت مقابل» را در فرم GRE وارد کنید.</p><label>لینک خصوصی<textarea required name="link" dir="ltr" placeholder="ctunnel://…   /   frp://…"></textarea></label>';
+    area.innerHTML='<h2>اتصال سمت دوم</h2><p>کد GRE، کد FRP یا لینک C-Tunnel را فقط از سرور خودتان بگیرید. کد GRE فرم را آماده می‌کند و پیش از ساخت می‌توانید نام را تغییر دهید.</p><label>لینک خصوصی<textarea required name="link" dir="ltr" placeholder="gre://…   /   ctunnel://…   /   frp://…"></textarea></label>';
   } else if((kind==='frp'&&!state.frp)||(kind==='ct'&&!Object.keys(state.methods).length)){
     area.innerHTML='<p class="warn">موتور در دسترس نیست. از پوشهٔ پروژه روی هر دو سرور نصب کامل را اجرا کنید.</p><code>sudo bash install.sh --full</code><a href="/guide.html">راهنما و نصب آفلاین</a>';
     $('plan').hidden=$('save').hidden=true;
@@ -160,7 +160,7 @@ function formData(){
 }
 $('plan').onclick=e=>work(e.currentTarget,async()=>{
   if(!$('builder').reportValidity())return;
-  const c=formData();display('پیش‌نمایش',await(kind==='import'?api('preview',c):api('plan',{config:c})));
+  const c=formData();if(c.link?.startsWith('gre://'))return fillPeer(c.link);display('پیش‌نمایش',await(kind==='import'?api('preview',c):api('plan',{config:c})));
 });
 $('builder').onsubmit=e=>{
   e.preventDefault();
@@ -168,6 +168,7 @@ $('builder').onsubmit=e=>{
     const c=formData(),type=kind;
     let result;
     if(type==='import'){
+      if(c.link.startsWith('gre://'))return fillPeer(c.link);
       const preview=await api('preview',c);
       if(!confirm('این تنظیمات ممکن است اتصال قبلی همان سرور را به‌روز کند. اعمال شود؟\n'+JSON.stringify(preview,null,2)))return;
       result=await api('import',c);
@@ -182,12 +183,26 @@ $('builder').onsubmit=e=>{
       if(result.warning)toast(result.warning,true);
       display('لینک اتصال سمت دوم',await api('pair',{kind:type,name:c.name}),true);
     }else if(type==='frp')display('کد اتصال سمت خارج',result,true);
-    else if(type==='native')display('تنظیمات سمت مقابل',result);
+    else if(type==='native')display('کد GRE برای سمت مقابل',peer(c),true);
     else toast('تنظیمات اعمال شد. وضعیت و پینگ را بررسی کنید.');
   });
 };
 function peer(t){
-  return ['نقش سرور بعدی • '+(t.role==='iran'?'خارج':'ایران'),'IP محلی • '+t.remote_ip,'IP مقابل • '+t.local_ip,'رنج • '+t.prefix,'MTU • '+t.mtu,'نام آزاد و یکتا انتخاب کنید.'].join('\n');
+  const role=t.role==='iran'?'kharej':'iran';
+  return 'gre://'+btoa(JSON.stringify({role,local_ip:t.remote_ip,remote_ip:t.local_ip,
+    prefix:t.prefix,mtu:t.mtu,name:role==='iran'?'gre-kh':'gre-ir'}));
+}
+function fillPeer(link){
+  let c;
+  try {
+    c=JSON.parse(atob(link.slice(6)));
+    if(!['iran','kharej'].includes(c.role)||!state.ips.includes(c.local_ip))throw Error();
+  } catch {throw Error('کد GRE نامعتبر است یا آی‌پی محلی آن روی این سرور نیست')}
+  builder('native');
+  const f=$('builder').elements;
+  for(const field of ['role','local_ip','remote_ip','prefix','mtu','name'])f.namedItem(field).value=c[field];
+  f.prefix.oninput();
+  toast('اطلاعات سمت مقابل وارد شد. نام و آدرس‌ها را بررسی و سپس تانل را بسازید.');
 }
 document.addEventListener('click',e=>{
   const btn=e.target.closest('button');
@@ -199,7 +214,7 @@ document.addEventListener('click',e=>{
   if(!op)return;
   const t=state.tunnels[row];
   if(op==='lab'){show('lab');$('greList').value=t.name;return}
-  if(op==='pair'&&t.kind==='native'){display('تنظیم سمت مقابل',peer(t));return}
+  if(op==='pair'&&t.kind==='native'){display('کد GRE برای سمت مقابل',peer(t),true);return}
   if(['stop','restart','delete'].includes(op)&&!confirm(btn.textContent+' '+t.name+' روی همین سرور؟'+(op==='delete'?' تنظیمات حذف می‌شود.':'')))return;
   work(btn,async()=>{
     const result=await api(op,{name:t.name,kind:t.kind});
