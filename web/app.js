@@ -1,0 +1,265 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const b = s => '<bdi dir="ltr">'+esc(s)+'</bdi>';
+const opt = (v, label=v) => '<option value="'+esc(v)+'">'+esc(label)+'</option>';
+const fa = n => Number(n).toLocaleString('fa-IR',{maximumFractionDigits:2});
+const pages = {home:'مدیریت تانل‌ها',new:'ساخت تانل',lab:'تست و مقایسه',library:'راهنمای روش‌ها'};
+let key='', state={}, tab='home', kind='native', timer, lastReport='', busy=false;
+const samples=new Map();
+function toast(message,error=false){
+  clearTimeout(timer);
+  $('toast').textContent=message;
+  $('toast').hidden=false;
+  $('toast').className=error?'error':'';
+  timer=setTimeout(()=>$('toast').hidden=true,error?9000:4000);
+}
+async function api(op,data={}){
+  const res=await fetch('/api/'+op,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+key},body:JSON.stringify(data)});
+  const obj=await res.json();
+  if(!res.ok) throw Error(obj.error||'درخواست ناموفق بود');
+  return obj.result;
+}
+async function work(btn,fn){
+  if(btn?.disabled) return;
+  if(btn) btn.disabled=true;
+  try {await fn()}catch(e){toast(e.message,true)}
+  finally{if(btn) btn.disabled=false}
+}
+function display(title,value,secret=false){
+  $('heading').textContent=title;
+  $('content').innerHTML=(secret?'<p class="warn">این کد خصوصی است. فقط در پنل سرور مقابل وارد کنید.</p>':'')+'<pre id="output" dir="auto"></pre><button id="copy">کپی</button>';
+  $('output').textContent=typeof value==='string'?value:JSON.stringify(value,null,2);
+  $('copy').onclick=async()=>{
+    try{await navigator.clipboard.writeText($('output').textContent);$('copy').textContent='کپی شد'}
+    catch{const range=document.createRange();range.selectNodeContents($('output'));getSelection().removeAllRanges();getSelection().addRange(range)}
+  };
+  $('dialog').showModal();
+}
+$('dialog').onclose=()=>$('content').replaceChildren();
+function show(page){
+  tab=page;
+  for(const p of Object.keys(pages)) $(p).hidden=p!==page;
+  $('title').textContent=pages[page];
+  document.querySelectorAll('nav button').forEach(el=>el.classList.toggle('selected',el.dataset.tab===page));
+  if(page==='new') builder('native');
+  if(page==='lab') readReport();
+  window.scrollTo(0,0);
+}
+function choose(value){
+  show('new');
+  builder(value==='native'||value==='frp'||value==='import'||value==='ct'?value:'ct',value);
+}
+function size(n){
+  const i=Math.min(4,Math.floor(Math.log(Math.max(1,n))/Math.log(1024)));
+  return fa(n/1024**i)+' '+['B','KB','MB','GB','TB'][i];
+}
+function list(){
+  const rows=state.tunnels, active=rows.filter(t=>t.active).length;
+  $('stats').innerHTML=[['همهٔ تانل‌ها',fa(rows.length)],['فعال محلی',fa(active)],['دریافت ثبت‌شده',size(rows.reduce((n,t)=>n+(t.rx||0),0))],['ارسال ثبت‌شده',size(rows.reduce((n,t)=>n+(t.tx||0),0))]].map(([label,v])=>'<div><small>'+label+'</small><strong>'+v+'</strong></div>').join('');
+  $('list').innerHTML=rows.map((t,i)=>{
+    if($('filter').value!=='all' && t.active!==($('filter').value==='up'))return '';
+    const btn=(op,text)=>'<button data-row="'+i+'" data-op="'+op+'" class="'+(op==='delete'?'danger':'')+'">'+text+'</button>';
+    const gre=t.kind==='native', ct=t.kind==='ct';
+    const extra=gre?b(t.inside+' → '+t.peer)+' · '+b('MTU '+t.mtu):ct?b((t.ports||[]).join(', '))+' '+(t.reverse?'معکوس':'مستقیم'):b(t.public+' → '+t.target);
+    return '<article class="box"><div class="row between"><h3>'+b(t.name)+'　<span class="chip">'+(gre?'GRE اصلی':ct?'C-Tunnel / '+esc(t.method):esc(t.method))+'</span></h3><span class="chip '+(t.active?'good':'')+'">'+(t.active?'● فعال':'○ غیرفعال')+'</span></div>'+
+      '<p>'+(t.role==='iran'?'ایران':'خارج')+'　'+b(t.local_ip+' → '+(t.remote_ip||'…'))+'</p><div>'+extra+'</div>'+
+      (t.rx!=null?'<small>'+b('↓ '+size(t.rx)+'   ↑ '+size(t.tx))+'</small>':'')+
+      '<div class="row">'+(t.active?btn('stop','قطع'):btn('start','وصل'))+
+      (gre?btn('status','تست اصلی')+btn('lab','پینگ و سرعت')+btn('pair','تنظیم سمت مقابل'):ct?btn('pair','لینک اتصال')+btn('inspect','جزئیات و پینگ')+btn('restart','راه‌اندازی مجدد'):btn('test','تست پورت')+(t.role==='iran'?btn('pair','کد اتصال'):''))+btn('delete','حذف')+'</div></article>';
+  }).join('')||'<div class="box empty"><h3>تانلی در این فهرست نیست</h3><p>برای شروع، سرور فعلی و آدرس سمت مقابل را مشخص کنید.</p><button data-choose="native">＋ ساخت GRE</button></div>';
+}
+async function refresh(){
+  if(busy)return;
+  busy=true;
+  try{
+    state=await api('state');
+    $('host').textContent=state.host+' • '+(state.ips.find(x=>!x.includes(':'))||state.ips[0]||'local');
+    $('warnings').innerHTML=state.warnings.map(x=>'<div class="warn">'+esc(x)+'</div>').join('');
+    list();
+    const old=$('greList').value;
+    $('greList').innerHTML=state.tunnels.filter(t=>t.active&&t.kind==='native').map(t=>opt(t.name)).join('')||opt('','GRE فعالی وجود ندارد');
+    if([...$('greList').options].some(o=>o.value===old))$('greList').value=old;
+    const methods=Object.keys(state.methods);
+    $('extras').hidden=!methods.length;
+    if($('checks').children.length!==methods.length){
+      $('checks').innerHTML=methods.map(m=>'<label><input type="checkbox" value="'+esc(m)+'" '+(['gre','tcp'].includes(m)?'checked':'')+'>'+esc(m)+'</label>').join('');
+    }
+  }finally{busy=false}
+}
+$('auth').onsubmit=e=>{
+  e.preventDefault();
+  work(e.submitter,async()=>{
+    key=$('token').value.trim();
+    try{await refresh()}catch(e){key='';throw e}
+    $('token').value='';$('login').hidden=true;$('shell').hidden=false;
+    $('testhost').value=state.ips.find(ip=>!ip.includes(':'))||'';
+    $('catalog').innerHTML=Object.entries(catalog).map(([m,[mode,desc,hint]])=>'<article class="box"><h2>'+b(m==='native'?'GRE':m)+'　<span class="chip">'+mode+'</span></h2><h3>'+desc+'</h3><p>'+hint+'</p><button data-choose="'+m+'">تنظیم این روش ←</button></article>').join('');
+    show(location.hash==='#library'?'library':'home');
+  });
+};
+$('logout').onclick=()=>location.reload();
+$('refresh').onclick=e=>work(e.currentTarget,refresh);
+$('filter').onchange=list;
+setInterval(()=>{if(key&&tab==='home'&&!document.hidden&&!$('dialog').open)work(null,refresh)},15000);
+function field(name,title,value='',type='text',rules='required'){
+  return '<label>'+title+'<input dir="ltr" name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+rules+'></label>';
+}
+function select(name,title,choices){
+  return '<label>'+title+'<select name="'+name+'">'+choices+'</select></label>';
+}
+function builder(type,initial){
+  kind=type;
+  document.querySelectorAll('.tabs button').forEach(el=>el.classList.toggle('selected',el.dataset.choose===kind));
+  $('plan').hidden=!['ct','import'].includes(kind);
+  $('save').hidden=false;
+  $('save').textContent=kind==='import'?'بررسی و اتصال':'ساخت و فعال‌سازی';
+  const iran=state.ips.find(x=>!x.includes(':'))||'';
+  const role=select('role','این سرور',opt('iran','ایران')+opt('kharej','خارج'));
+  const name=field('name','نام تانل',kind==='native'?'gre-kh':'link1','text','required maxlength="'+(kind==='native'?15:10)+'"');
+  const ips=field('local_ip','آی‌پی همین سرور',iran)+field('remote_ip','آی‌پی سرور مقابل');
+  const area=$('formarea');
+  if(kind==='native'){
+    area.innerHTML='<h2>GRE اصلی • پیشنهادی</h2><p>روی هر دو سرور رنج و MTU یکسان وارد کنید. برای هر مسیر جدید نام و رنج جدا بگیرید.</p><div class="grid">'+role+name+ips+field('prefix','سه بخش اول رنج داخلی','10.10.90')+field('mtu','MTU',1390,'number','min="576" max="1476" required')+'</div><code id="route"></code><p class="warn">کد اصلی IP forwarding را روشن و rp_filter سراسری را صفر می‌کند و برای GRE قانون فایروال می‌گذارد. GRE رمزنگاری ندارد.</p>';
+    const f=$('builder').elements;
+    function route(){const i=f.role.value==='iran'?1:2;$('route').textContent=f.prefix.value+'.'+i+'/30 → '+f.prefix.value+'.'+(3-i)+'/30'}
+    f.role.onchange=()=>{if(['gre-kh','gre-ir'].includes(f.namedItem('name').value))f.namedItem('name').value=f.role.value==='iran'?'gre-kh':'gre-ir';route()};
+    f.prefix.oninput=route;route();
+  } else if(kind==='import'){
+    area.innerHTML='<h2>اتصال سمت دوم</h2><p>کد FRP یا لینک C-Tunnel را فقط از سرور خودتان بگیرید. برای GRE، اطلاعات «تنظیم سمت مقابل» را در فرم GRE وارد کنید.</p><label>لینک خصوصی<textarea required name="link" dir="ltr" placeholder="ctunnel://…   /   frp://…"></textarea></label>';
+  } else if((kind==='frp'&&!state.frp)||(kind==='ct'&&!Object.keys(state.methods).length)){
+    area.innerHTML='<p class="warn">موتور در دسترس نیست. از پوشهٔ پروژه روی هر دو سرور نصب کامل را اجرا کنید.</p><code>sudo bash install.sh --full</code><a href="/guide.html">راهنما و نصب آفلاین</a>';
+    $('plan').hidden=$('save').hidden=true;
+  } else if(kind==='frp'){
+    area.innerHTML='<h2>FRP معکوس</h2><p>ساخت را روی ایران آغاز کنید. کد خصوصی را در پنل خارج ← اتصال سمت دوم وارد کنید. پورت عمومی ایران به سرویس محلی خارج منتقل می‌شود.</p><div class="grid">'+name+select('protocol','نوع ترافیک',opt('tcp')+opt('udp'))+field('iran','آی‌پی ایران',iran)+field('kharej','آی‌پی خارج')+field('control','پورت کنترل TCP',7000,'number')+field('public','پورت عمومی ایران',50758,'number')+field('target','پورت محلی خارج',50758,'number')+'</div>';
+  } else{
+    area.innerHTML='<h2>موتور C-Tunnel</h2><div class="grid">'+select('method','روش',Object.keys(state.methods).map(m=>opt(m)).join(''))+select('direction','جهت','')+'</div><p id="methodHint"></p><div class="grid">'+role+name+ips+field('ports','پورت ایران=خارج، با ویرگول جدا کنید','50758=50758','text','')+field('port','پورت تانل • خالی برای خودکار','','number','min="1" max="65535"')+select('profile','پروفایل',['auto','eco','turbo','hyper'].map(x=>opt(x)).join(''))+field('mtu','MTU اختیاری','','number','min="576" max="9000"')+'</div><details><summary>تنظیمات پیشرفتهٔ MCP</summary><p>گزینه‌های سازگار با روش انتخابی را با قالب JSON وارد کنید. پیش از اجرا تنظیمات را بررسی کنید.</p><code>{"lanes": 2, "quota_gb": 50, "rate_mbps": 100}</code><textarea name="options" dir="ltr">{}</textarea></details><p>در حالت معکوس ابتدا ایران، در حالت مستقیم ابتدا شنونده را بسازید. پس از ساخت، لینک اتصال را به سمت مقابل بدهید.</p>';
+    const f=$('builder').elements;
+    f.method.value=state.methods[initial]?initial:'tcp';
+    f.method.onchange=()=>{
+      const v=f.method.value,m=state.methods[v];
+      f.direction.innerHTML=(m.direct_available?opt('direct','مستقیم'):'')+(m.reverse_available?opt('reverse','معکوس'):'');
+      $('methodHint').textContent=(catalog[v]||[null,m.title,m.summary]).slice(1).join(' • ');
+    };f.method.onchange();
+  }
+}
+function formData(){
+  const c=Object.fromEntries(new FormData($('builder')));
+  for(const k of ['mtu','control','port','public','target'])if(k in c){if(c[k])c[k]=Number(c[k]);else delete c[k]}
+  if(kind==='ct'){
+    const options=JSON.parse(c.options);
+    if(!options||Array.isArray(options)||typeof options!=='object')throw Error('یک شیء JSON وارد کنید');
+    c.reverse=c.direction==='reverse';
+    c.ports=c.ports.split(',').map(p=>p.trim()).filter(Boolean);
+    delete c.direction;delete c.options;
+    return {...options,...c};
+  }
+  if(kind==='frp')c.role='iran';
+  if(kind==='import')c.link=c.link.trim();
+  return c;
+}
+$('plan').onclick=e=>work(e.currentTarget,async()=>{
+  if(!$('builder').reportValidity())return;
+  const c=formData();display('پیش‌نمایش',await(kind==='import'?api('preview',c):api('plan',{config:c})));
+});
+$('builder').onsubmit=e=>{
+  e.preventDefault();
+  work(e.submitter,async()=>{
+    const c=formData(),type=kind;
+    let result;
+    if(type==='import'){
+      const preview=await api('preview',c);
+      if(!confirm('این تنظیمات ممکن است اتصال قبلی همان سرور را به‌روز کند. اعمال شود؟\n'+JSON.stringify(preview,null,2)))return;
+      result=await api('import',c);
+    }else{
+      if(type==='ct')await api('plan',{config:c});
+      if(!confirm('تانل '+c.name+' روی همین سرور ساخته شود؟'))return;
+      result=await api('create',{config:c,kind:type});
+    }
+    $('formarea').replaceChildren();
+    show('home');await refresh();
+    if(type==='ct'){
+      if(result.warning)toast(result.warning,true);
+      display('لینک اتصال سمت دوم',await api('pair',{kind:type,name:c.name}),true);
+    }else if(type==='frp')display('کد اتصال سمت خارج',result,true);
+    else if(type==='native')display('تنظیمات سمت مقابل',result);
+    else toast('تنظیمات اعمال شد. وضعیت و پینگ را بررسی کنید.');
+  });
+};
+function peer(t){
+  return ['نقش سرور بعدی • '+(t.role==='iran'?'خارج':'ایران'),'IP محلی • '+t.remote_ip,'IP مقابل • '+t.local_ip,'رنج • '+t.prefix,'MTU • '+t.mtu,'نام آزاد و یکتا انتخاب کنید.'].join('\n');
+}
+document.addEventListener('click',e=>{
+  const btn=e.target.closest('button');
+  if(!btn)return;
+  const {tab:page,choose:choice,op,row,speed}=btn.dataset;
+  if(page)show(page);
+  if(choice)choose(choice);
+  if(speed)work(btn,()=>greTest(speed));
+  if(!op)return;
+  const t=state.tunnels[row];
+  if(op==='lab'){show('lab');$('greList').value=t.name;return}
+  if(op==='pair'&&t.kind==='native'){display('تنظیم سمت مقابل',peer(t));return}
+  if(['stop','restart','delete'].includes(op)&&!confirm(btn.textContent+' '+t.name+' روی همین سرور؟'+(op==='delete'?' تنظیمات حذف می‌شود.':'')))return;
+  work(btn,async()=>{
+    const result=await api(op,{name:t.name,kind:t.kind});
+    if(['status','test','pair','inspect'].includes(op))display(btn.textContent,result,op==='pair');
+    else{await refresh();toast('عملیات انجام شد')}
+  });
+});
+async function greTest(op){
+  const name=$('greList').value;
+  if(!name)throw Error('یک GRE فعال انتخاب کنید');
+  toast('در حال اجرا…');
+  const result=await api(op,{name});
+  if(op==='listen'){toast(result);return}
+  samples.set(name,{...samples.get(name),...result,method:name,mode:'GRE',ok:true});
+  $('speeds').innerHTML=table([...samples.values()]);
+  toast('آزمون تمام شد');
+}
+function table(rows){
+  if(!rows.length)return '';
+  const best=(label,eligible,score)=>{
+    const row=rows.filter(r=>r.ok&&eligible(r)).sort((a,b)=>score(a)-score(b))[0];
+    return row?'<p>'+label+' • '+b(row.method+' / '+row.mode)+'</p>':'';
+  };
+  return '<div class="tablewrap"><table><tr><th>روش</th><th>جهت</th><th>تأخیر ms</th><th>نوسان ms</th><th>افت %</th><th>دریافت Mbps</th><th>ارسال Mbps</th></tr>'+
+    rows.map(r=>'<tr><td>'+b(r.method)+(r.ok?'':' ⚠')+'</td><td>'+esc(r.mode)+'</td>'+['rtt','jitter','loss','down','up'].map(k=>'<td>'+(r[k]==null?'—':fa(r[k]))+'</td>').join('')+'</tr>').join('')+'</table></div>'+
+    best('کمترین افت و سپس تأخیر برای تماس و بازی',r=>r.rtt!=null&&r.loss<100,r=>r.loss*1e6+r.rtt+r.jitter)+
+    best('بیشترین سرعت دریافت',r=>r.down>0,r=>-r.down)+best('بیشترین سرعت ارسال',r=>r.up>0,r=>-r.up)+
+    '<small>اعداد مربوط به همین آزمون هستند. نتیجه‌های ناپایدار موتور از پیشنهادها کنار گذاشته می‌شوند.</small>';
+}
+$('mode').onchange=()=>{
+  const server=$('mode').value==='listen';
+  $('testfields').hidden=server;$('testlink').required=!server;
+  $('testhost').value=server?state.ips[0]||'':'';
+};
+$('toggle').onclick=()=>{
+  const items=[...$('checks').querySelectorAll('input')],v=items.some(x=>!x.checked);
+  items.forEach(x=>x.checked=v);
+};
+$('compare').onsubmit=e=>{
+  e.preventDefault();
+  work(e.submitter,async()=>{
+    const methods=[...$('checks').querySelectorAll(':checked')].map(x=>x.value);
+    await api('compare',{mode:$('mode').value,host:$('testhost').value.trim(),link:$('testlink').value.trim(),methods});
+    $('testlink').value='';await readReport();
+  });
+};
+$('cancel').onclick=e=>work(e.currentTarget,async()=>{await api('cancel');await readReport()});
+async function readReport(){
+  const r=await api('comparison');
+  if(lastReport===JSON.stringify(r))return;
+  lastReport=JSON.stringify(r);
+  $('report').innerHTML=r.running?'<p>آزمون فعال است. پس از پایان پاسخ‌دهنده را متوقف کنید. توقف خودکار تا ۱۰ دقیقه.</p>'+(r.link?'<pre>'+esc(r.info)+'</pre><button id="secret">نمایش لینک خصوصی تست</button>':''):table(r.rows||[])+(r.report?'<details open><summary>گزارش کامل موتور</summary><pre>'+esc(r.report)+'</pre></details>':'');
+  if($('secret'))$('secret').onclick=()=>display('لینک خصوصی تست',r.link,true);
+}
+setInterval(()=>{if(key&&tab==='lab'&&!document.hidden)work(null,readReport)},2500);
+$('extras').addEventListener('click',e=>{
+  const btn=e.target.closest('button');
+  if(!btn)return;
+  const {tool,panel}=btn.dataset;
+  if(panel==='start'&&!confirm('پنل رسمی شروع شود؟ اگر خاموش باشد، فهرست مجاز آن به لوپ‌بک و نشست به ۱۵ دقیقه تغییر می‌کند.'))return;
+  if(panel==='stop'&&!confirm('پنل رسمی C-Tunnel متوقف شود؟'))return;
+  work(btn,async()=>display(btn.textContent,tool?await api('diagnose',{tool}):await api('panel',{action:panel})));
+});
