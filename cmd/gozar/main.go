@@ -119,7 +119,11 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("http://127.0.0.1:%d/\n%s\n", st.PanelPort, st.PanelCode)
+		address, err := webpanel.PanelURL(cli.StoreDir, "127.0.0.1", st.PanelPort)
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("%s\n%s\n", address, st.PanelCode)
 	case "panel":
 		fs := flag.NewFlagSet("panel", flag.ExitOnError)
 		port := fs.Int("port", 0, "listen port (default: the port saved in state.json)")
@@ -131,7 +135,15 @@ func main() {
 		if *port == 0 {
 			*port = st.PanelPort
 		}
-		srv := webpanel.NewServer(cli.StoreDir, fmt.Sprintf("127.0.0.1:%d", *port))
+		cfg, err := webpanel.LoadConfig(cli.StoreDir)
+		if err != nil {
+			log.Fatal(err)
+		}
+		bind := "127.0.0.1"
+		if cfg.Public {
+			bind = "0.0.0.0"
+		}
+		srv := webpanel.NewServer(cli.StoreDir, net.JoinHostPort(bind, strconv.Itoa(*port)))
 		address, err := webpanel.PanelURL(cli.StoreDir, "127.0.0.1", *port)
 		if err != nil {
 			log.Fatal(err)

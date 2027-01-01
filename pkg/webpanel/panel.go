@@ -198,7 +198,7 @@ func (s *Server) Handler() http.Handler {
 		if serveGuide(w, r) {
 			return
 		}
-		if strings.HasPrefix(s.listenAddr, "127.0.0.1:") && r.URL.Path == "/" && r.Method == http.MethodGet {
+		if (c.Public || strings.HasPrefix(s.listenAddr, "127.0.0.1:")) && r.URL.Path == "/" && r.Method == http.MethodGet {
 			http.Redirect(w, r, c.BasePath+"/", http.StatusTemporaryRedirect)
 			return
 		}

@@ -16,8 +16,16 @@ if [[ ! -f tasks.py || ! -f gre-tunnel.sh || ! -f systemd/gozar.service ]]; then
 fi
 mode=${1:---full}
 link=
+access=
+if [[ "$mode" == --public ]]; then
+    access=${2:?Pass the public IPv4 of this server}
+    mode=--offline
+elif [[ "$mode" == --local ]]; then
+    access=local
+    mode=--offline
+fi
 if [[ "$mode" == --apply-link ]]; then mode=--full; link=${2:?Missing link}; fi
-case "$mode" in --full|--gre-only|--offline) ;; *) echo 'install.sh [--full|--gre-only|--offline|--apply-link LINK]'; exit 2;; esac
+case "$mode" in --full|--gre-only|--offline) ;; *) echo 'install.sh [--public IPv4|--local|--full|--gre-only|--offline|--apply-link LINK]'; exit 2;; esac
 echo '8eb5909de31113716f977b96e1ceb865b59c3b996f153209898a4d12ae58d5ab  gre-tunnel.sh' | sha256sum -c -
 if [[ "$mode" != --offline ]]; then
     apt-get update
@@ -34,7 +42,7 @@ esac
 artifacts="$base_dir/bin"
 if [[ "${GOZAR_BUILD_FROM_SOURCE:-0}" == 1 && "$mode" != --offline ]]; then
     bash build.sh
-elif [[ "$mode" == --offline && -f bin/SHA256SUMS ]]; then
+elif [[ -z "$access" && "$mode" == --offline && -f bin/SHA256SUMS ]]; then
     echo 'Using locally built offline package'
 elif [[ -s "prebuilt/linux-$arch.tar.gz" ]]; then
     echo "Using bundled Linux $arch programs (no Go download)"
@@ -101,7 +109,15 @@ EOF
 done
 
 systemctl daemon-reload
-/usr/local/bin/gozar access >/dev/null
+if [[ -n "$access" ]]; then
+    systemctl stop gozar.service gozar-agent.service
+    if ! /usr/local/bin/gozar access >/dev/null || ! python3 -I scripts/panel-access.py "$access"; then
+        systemctl start gozar.service gozar-agent.service
+        exit 1
+    fi
+else
+    /usr/local/bin/gozar access >/dev/null
+fi
 systemctl enable gozar.service
 systemctl restart gozar.service
 if [[ "$mode" != --gre-only ]]; then
@@ -109,7 +125,13 @@ if [[ "$mode" != --gre-only ]]; then
     systemctl restart gozar-agent.service
 fi
 systemctl is-active gozar.service
-echo 'SSH: ssh -NT -L 9467:127.0.0.1:9467 USER@SERVER'
+if [[ -n "$access" && "$access" != local ]]; then
+    port=$(python3 -c 'import json; print(int(json.load(open("/etc/gozar/state.json")).get("panel_port",9467)))')
+    if command -v ufw >/dev/null && LC_ALL=C ufw status | grep -q '^Status: active'; then
+        ufw allow "$port/tcp" comment 'Gozar HTTPS'
+    fi
+    echo "Allow TCP $port in the provider firewall. Verify the SHA256 certificate fingerprint before login."
+fi
 echo 'Login: sudo gozar access'
 if [[ -n "$link" ]]; then /usr/local/bin/gozar apply-link "$link"; fi
 if [[ "$mode" == --gre-only ]]; then exit 0; fi

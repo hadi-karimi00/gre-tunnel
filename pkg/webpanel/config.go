@@ -22,6 +22,7 @@ import (
 
 // PanelConfig contains no certificate contents or private key material.
 type PanelConfig struct {
+	Public         bool   `json:"public_access,omitempty"`
 	BasePath       string `json:"base_path"`
 	Domain         string `json:"domain"`
 	CertFile       string `json:"cert_file"`
@@ -140,6 +141,9 @@ func LoadConfig(dir string) (PanelConfig, error) {
 }
 
 func validatePanelConfig(c PanelConfig) error {
+	if c.Public && (c.CertFile == "" || c.Domain == "") {
+		return errors.New("public panel requires HTTPS and a host")
+	}
 	if !panelPathRE.MatchString(c.BasePath) {
 		return errors.New("panel path must start with / and contain 6–64 letters, digits, underscores or hyphens")
 	}
@@ -308,6 +312,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}()
 	previous := s.panelConfig
 	c := req.PanelConfig
+	c.Public = previous.Public
 	if c.AllowedIPs != "" {
 		_, norm, err := parseAllowedIPs(c.AllowedIPs)
 		if err != nil {
