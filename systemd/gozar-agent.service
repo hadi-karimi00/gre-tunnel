@@ -1,0 +1,19 @@
+[Unit]
+Description=Gozar agent (Telegram bot, tunnel benchmark responder and failover)
+After=network-online.target
+Wants=network-online.target
+
+StartLimitIntervalSec=0
+
+[Service]
+# Soft runtime targets per process. Override with a systemd drop-in.
+Environment=GOGC=80 GOMEMLIMIT=96MiB
+Type=simple
+ExecStart=/usr/local/bin/gozar agent
+Restart=always
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

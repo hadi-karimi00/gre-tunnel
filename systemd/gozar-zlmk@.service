@@ -1,0 +1,22 @@
+[Unit]
+Description=Gozar ZLMK transport %i
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStart=/usr/local/bin/gozar-zlmk -c %d/config.json
+LoadCredential=config.json:/etc/gozar/zlmk/%i/config.json
+DynamicUser=yes
+RuntimeDirectory=gozar-zlmk-%i
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=20
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+PrivateTmp=yes
+IPAccounting=yes
+LimitNOFILE=131072
+[Install]
+WantedBy=multi-user.target

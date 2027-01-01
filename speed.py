@@ -86,7 +86,9 @@ def listen(name):
         finally:
             with guard:
                 listeners.pop(name, None)
-    threading.Thread(target=serve, daemon=True).start()
+    global worker
+    worker = threading.Thread(target=serve, daemon=True)
+    worker.start()
 
 
 def measure(name):

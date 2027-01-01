@@ -1,28 +1,57 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
 [[ $EUID -eq 0 ]] || { echo 'Run sudo bash install.sh'; exit 1; }
 [[ -d /run/systemd/system ]] || { echo 'systemd required'; exit 1; }
+base_dir=$(cd "$(dirname "${BASH_SOURCE[0]:-/dev/stdin}")" && pwd)
+cd "$base_dir"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if [[ ! -f tasks.py || ! -f gre-tunnel.sh || ! -f systemd/gozar.service ]]; then
+    [[ ${1:-} != --offline ]] || { echo 'Missing offline package'; exit 1; }
+    curl -fsSL --retry 2 https://codeload.github.com/hadi-karimi00/gre-tunnel/tar.gz/refs/heads/main -o "$work/src.tgz"
+    mkdir "$work/src"
+    tar -xf "$work/src.tgz" --strip-components=1 -C "$work/src"
+    bash "$work/src/install.sh" "$@"
+    exit
+fi
 mode=${1:---full}
-case "$mode" in --full|--gre-only|--offline) ;; *) echo 'install.sh [--full|--gre-only|--offline]'; exit 2;; esac
+link=
+if [[ "$mode" == --apply-link ]]; then mode=--full; link=${2:?Missing link}; fi
+case "$mode" in --full|--gre-only|--offline) ;; *) echo 'install.sh [--full|--gre-only|--offline|--apply-link LINK]'; exit 2;; esac
 echo '8eb5909de31113716f977b96e1ceb865b59c3b996f153209898a4d12ae58d5ab  gre-tunnel.sh' | sha256sum -c -
 if [[ "$mode" != --offline ]]; then
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove python3 iproute2 iputils-ping kmod iptables openssl curl ca-certificates
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove python3 iproute2 iputils-ping kmod iptables openssl curl ca-certificates procps cron
     if [[ "$mode" == --full ]]; then
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove wireguard-tools
     fi
+    bash build.sh
 fi
+(cd bin && sha256sum -c SHA256SUMS)
 python3 -c 'import sys; assert sys.version_info >= (3,9)'
 for tool in ip ping openssl systemctl; do command -v "$tool" >/dev/null; done
-install -d -m755 /opt/gozar /opt/gozar/web
-install -d -m700 /etc/gozar /etc/gozar/frp
-install -m644 native.py speed.py engine.py frp.py broken.py gateway.py server.py gre-tunnel.sh /opt/gozar/
-install -m644 web/{index.html,guide.html,guide-en.html,guide-en.js,link.js,locale.js,style.css,panel.css,app.js,methods.js,guide.js,font.woff2,OFL.txt} /opt/gozar/web/
-if [[ ! -s /etc/gozar/token ]]; then
-    (umask 077; openssl rand -hex 32 > /etc/gozar/token)
+install -d -m755 /opt/gozar /usr/local/lib/gozar
+install -d -m700 /etc/gozar /etc/gozar/frp /etc/gozar/tunnels /etc/gozar/zlmk
+install -m644 native.py speed.py frp.py broken.py zlmk.py tasks.py gre-tunnel.sh /opt/gozar/
+install -m644 LICENSE NOTICE /usr/local/lib/gozar/
+install -m755 scripts/gozar-kernel.sh /usr/local/lib/gozar/gozar-kernel
+install -m755 scripts/gozar-watchdog.sh /usr/local/lib/gozar/gozar-watchdog
+install -m644 systemd/*.service systemd/*.timer pkg/localproxy/gozar-proxy.service /etc/systemd/system/
+for file in gozar gozar-engine gozar-zlmk; do
+    install -m755 "bin/$file" "/usr/local/bin/$file.new"
+    mv -f "/usr/local/bin/$file.new" "/usr/local/bin/$file"
+done
+# Preserve the previous local login key on an upgrade, never overwrite a configured login.
+if [[ ! -f /etc/gozar/state.json && -s /etc/gozar/token ]]; then
+    python3 - <<'PY'
+import os,re,json
+from pathlib import Path
+os.umask(0o077)
+key=Path('/etc/gozar/token').read_text().strip()
+if re.fullmatch('[a-f0-9]{64}',key):
+    with open('/etc/gozar/state.json','x') as out: json.dump({'panel_code':key,'panel_port':9467,'tunnels':[]},out)
+PY
 fi
-install -m644 gozar.service /etc/systemd/system/
 for side in frps frpc; do
     unit=/etc/systemd/system/gozar-$side@.service
     cat > "$unit" <<EOF
@@ -49,19 +78,29 @@ EOF
         sed -i '/^\[Service\]/a LoadCredential=server.key:/etc/gozar/frp/%i/server.key' "$unit"
     fi
 done
+
 systemctl daemon-reload
+/usr/local/bin/gozar access >/dev/null
 systemctl enable gozar.service
 systemctl restart gozar.service
-echo 'Gozar: ssh -NT -L 9467:127.0.0.1:9467 USER@SERVER'
-echo 'Open http://127.0.0.1:9467 and get the key with: sudo cat /etc/gozar/token'
+if [[ "$mode" != --gre-only ]]; then
+    systemctl enable gozar-agent.service
+    systemctl restart gozar-agent.service
+fi
+systemctl is-active gozar.service
+echo 'SSH: ssh -NT -L 9467:127.0.0.1:9467 USER@SERVER'
+echo 'Login: sudo gozar access'
+if [[ -n "$link" ]]; then /usr/local/bin/gozar apply-link "$link"; fi
 if [[ "$mode" == --gre-only ]]; then exit 0; fi
+if [[ "$mode" == --offline && ! -f frp_0.73.0_linux_amd64.tar.gz && ! -f frp_0.73.0_linux_arm64.tar.gz ]]; then
+    echo 'FRP skipped, no archive provided.'
+    exit 0
+fi
 case "$(uname -m)" in
     x86_64) arch=amd64; digest=9fdf16309634dcee8ef9158de71384a923b7d0ddaa9a20bce86bcbab4d79a32e;;
     aarch64) arch=arm64; digest=c90ec4f6d315ec016f238b30057bf1040346b3d6105ac1e09e4ac350a9cd2efa;;
     *) echo 'Optional engines require amd64 or arm64'; exit 1;;
 esac
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
 base="frp_0.73.0_linux_$arch"
 if [[ "$mode" == --offline ]]; then
     cp "$base.tar.gz" "$work/frp.tgz"
@@ -74,21 +113,3 @@ for f in frps frpc; do
     install -m755 "$work/$base/$f" "/opt/gozar/$f.new"
     mv -f "/opt/gozar/$f.new" "/opt/gozar/$f"
 done
-if [[ -x /usr/local/bin/ctunnel ]]; then
-    /usr/local/bin/ctunnel version
-    echo 'Keeping existing C-Tunnel. MCP integration tested with 2.2.2.'
-elif [[ "$mode" == --offline ]]; then
-    case "$arch" in
-      amd64) sha=9791c479cef8d75d2ecbdfce5f9d839eeb32209ac3c48838736b46e271e3b773;;
-      arm64) sha=f3a98d3879c1690e0c7940b5a3149a59175d725dd92bb2c98ea8b1d4903da355;;
-    esac
-    archive="ctunnel-offline-$arch.tar.gz"
-    echo "$sha  $archive" | sha256sum -c -
-    tar -xzf "$archive" -C "$work"
-    CTUNNEL_NO_MENU=1 bash "$work/ctunnel-offline/install.sh"
-else
-    curl -fsSL --retry 2 https://github.com/CIAUB/C-Tunnel/releases/download/v2.2.2/install.sh -o "$work/ct-install"
-    echo "c18a121dc79cbfde6405b4bdcbc1c7f9758fed8d44fe6cde51c828cb18599de2  $work/ct-install" | sha256sum -c -
-    CTUNNEL_NO_MENU=1 bash "$work/ct-install" v2.2.2
-fi
-systemctl is-active gozar.service

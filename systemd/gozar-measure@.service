@@ -1,0 +1,10 @@
+[Unit]
+Description=Gozar one-shot GRE benchmark %i
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 -EsB /opt/gozar/tasks.py listen %i
+RuntimeMaxSec=165
+UMask=0077
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes

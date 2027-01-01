@@ -1,17 +1,17 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const methodNames={native:'Original GRE',frp:'FRP',bn:'BrokenNode'};
-for(const id of Object.keys(catalog))$('walkMethod').add(new Option(methodNames[id]||'C-Tunnel / '+id,id));
+const methodNames={zlmk:'ZLMK · Recommended',native:'Original GRE',frp:'FRP',bn:'BrokenNode'};
+for(const id of Object.keys(catalog))$('walkMethod').add(new Option(methodNames[id]||'Gozar / '+id,id));
 function walk(){
   const m=location.hash.slice(7);
-  const id=Object.hasOwn(catalog,m)?m:'native';
+  const id=Object.hasOwn(catalog,m)?m:'zlmk';
   $('walkMethod').value=id;
   const mode=catalog[id][0], dir=mode==='هر دو'?'direct or reverse':mode==='مستقیم'?'direct':'reverse';
   const page=id==='native'?'gre':methodNames[id]?id:'ct';
-  const code=({native:'gre',bn:'bn',frp:'frp'})[id]||'ctunnel';
+  const code=({zlmk:'zlmk',native:'gre',bn:'bn',frp:'frp'})[id]||'gozar';
   const steps=[
     'Follow <a href="#install">installation</a> on both servers. Open one local dashboard per host.',
-    'Create the <a href="#pg">foreign node and service</a> on port 50758.',
+    'Create the <a href="#pg">foreign node and service</a> on port '+(id==='zlmk'?10401:50758)+'.',
     'Choose <a href="#'+page+'">'+$('walkMethod').selectedOptions[0].text+'</a> in the setup form. Use '+dir+' mode. '+hintsEN[id],
     'Review both addresses. '+(id==='native'?'Match the private prefix and MTU.':'Set the public and target ports. Allow the transport between peers.'),
     'Copy the private '+code+':// code to the other host and check the preview. <a href="#bench">Run a path test.</a>',

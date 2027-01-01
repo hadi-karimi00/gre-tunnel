@@ -16,6 +16,11 @@ $('generate').onclick=()=>{
     const address=$('address').value.trim(),port=Number($('port').value);
     if(!match||!Number.isInteger(port)||port<1||port>65535||!/^([\w.-]+|\[[a-f\d:]+\])$/i.test(address))throw Error();
     const host=new URL('https://'+address).hostname;
+    const params=new URL($('source').value.trim()).searchParams;
+    if(['tls','reality'].includes(params.get('security')?.toLowerCase())&&!params.get('sni')){
+      $('error').textContent=enGuide?'Set the original TLS server name (SNI) in the source link before changing its host.':'قبل از تغییر آدرس، نام صحیح سرور (SNI) را در تنظیمات لینک اصلی وارد کنید.';
+      return;
+    }
     $('result').value=match[1]+host+':'+port+(match[2]||'');
     $('copy').hidden=$('result').hidden=false;
   }catch{$('error').textContent=enGuide?'Invalid link, host or port. Use brackets around IPv6.':'لینک، آدرس یا پورت معتبر نیست. IPv6 را داخل کروشه بگذارید.'}

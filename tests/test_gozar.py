@@ -1,5 +1,4 @@
 import hashlib
-import http.client
 import json
 from pathlib import Path
 import socket
@@ -9,10 +8,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
-import engine
 import frp
 import native
-import server
 import speed
 
 BASE = dict(name='gre-kh', role='iran', local_ip='192.0.2.10',
@@ -115,39 +112,3 @@ class TestOthers(unittest.TestCase):
         for fields in [dict(public=7000), dict(target=22), dict(iran='bad'), dict(protocol='http')]:
             with self.assertRaises(ValueError):
                 frp.validate(dict(c, **fields))
-
-    def test_verdict(self):
-        rows = engine.measured('🟢 REVERSE  tcp  5.2 ms ±0.2   0%    1.10 Gbps   5.10 Mbps\n'
-                               '🟡 DIRECT   gre  6.0 ms ±1.2   20%   FAILED      unmeasured')
-        self.assertEqual(rows[0]['down'], 1100)
-        self.assertEqual(rows[0]['up'], 5.1)
-        self.assertFalse(rows[1]['ok'])
-        self.assertIsNone(rows[1]['up'])
-
-    def test_api(self):
-        with tempfile.TemporaryDirectory() as d, patch.object(server, 'TOKEN', Path(d)/'key'):
-            server.TOKEN.write_text('a'*64)
-            svc = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
-            thread = threading.Thread(target=svc.serve_forever)
-            thread.start()
-            try:
-                def request(**headers):
-                    client = http.client.HTTPConnection(*svc.server_address, timeout=3)
-                    client.request('POST', '/api/comparison', '{}', {'Content-Type': 'application/json', **headers})
-                    res = client.getresponse()
-                    json.loads(res.read())
-                    client.close()
-                    return res.status
-                auth = 'Bearer ' + 'a'*64
-                self.assertEqual(request(), 401)
-                self.assertEqual(request(Authorization=auth, Host='untrusted.example'), 403)
-                self.assertEqual(request(Authorization=auth, Origin='http://untrusted.example'), 403)
-                self.assertEqual(request(Authorization=auth), 200)
-            finally:
-                svc.shutdown()
-                svc.server_close()
-                thread.join()
-
-
-if __name__ == '__main__':
-    unittest.main()

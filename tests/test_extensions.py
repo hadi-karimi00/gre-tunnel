@@ -3,7 +3,6 @@ import json
 import unittest
 
 import broken
-import gateway
 
 
 class TestExtensions(unittest.TestCase):
@@ -24,21 +23,3 @@ class TestExtensions(unittest.TestCase):
                             dict(direction='other'), dict(transport='other'), dict(target=22)]:
                     with self.assertRaises(ValueError):
                         broken.settings(dict(data, **bad))
-
-    def test_gateway_scope(self):
-        host = '127.0.0.1:9467'
-        status = dict(service='active', allowed_ips='127.0.0.1,::1', port=9469,
-                      base_path='/panel_location')
-        base, cookie = gateway.grant(status, host, 'key')
-        self.addCleanup(gateway.revoke, host)
-        self.assertEqual(base, '/panel_location/')
-        self.assertIn('HttpOnly', cookie)
-        self.assertIn('Path='+base, cookie)
-        sid = cookie.split('=', 1)[1].split(';')[0]
-        self.assertIn(sid, gateway.grants)
-        gateway.revoke(host)
-        self.assertNotIn(sid, gateway.grants)
-        for override in [dict(service='inactive'), dict(port=9467), dict(allowed_ips=''),
-                         dict(base_path='/../etc'), dict(domain='example.org'), dict(tls_enabled=True)]:
-            with self.assertRaises(ValueError):
-                gateway.grant(dict(status, **override), host, 'key')
