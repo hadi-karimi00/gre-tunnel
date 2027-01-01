@@ -26,6 +26,9 @@ import (
 // Run with Playwright and Chromium installed:
 // go test -tags browser -run '^TestBrowserPanelAPI$' ./pkg/webpanel
 func TestBrowserPanelAPI(t *testing.T) {
+	old := tasksPath
+	tasksPath, _ = filepath.Abs("../../tasks.py")
+	t.Cleanup(func() { tasksPath = old })
 	panel, store, _ := setup(t)
 	const atlasName = "atlas-ui"
 	l4dir, origRun := tunnel.L4Dir, tunnel.Run
