@@ -141,6 +141,7 @@ try {
     await ui.close();
   }
   await page.goto(base + '/');
+  await page.locator('#nav-overview').click();
   await page.waitForFunction(expected => ['h-ver','f-ver'].every(id =>
     document.getElementById(id)?.textContent === expected
   ), label);
