@@ -25,9 +25,30 @@ if [[ "$mode" != --offline ]]; then
     if [[ "$mode" == --full ]]; then
         DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove wireguard-tools
     fi
+fi
+case "$(uname -m)" in
+    x86_64) arch=amd64;;
+    aarch64) arch=arm64;;
+    *) echo 'Supported CPUs: amd64, arm64' >&2; exit 1;;
+esac
+artifacts="$base_dir/bin"
+if [[ "${GOZAR_BUILD_FROM_SOURCE:-0}" == 1 && "$mode" != --offline ]]; then
+    bash build.sh
+elif [[ "$mode" == --offline && -f bin/SHA256SUMS ]]; then
+    echo 'Using locally built offline package'
+elif [[ -s "prebuilt/linux-$arch.tar.gz" ]]; then
+    echo "Using bundled Linux $arch programs (no Go download)"
+    sha256sum -c "prebuilt/linux-$arch.sha256"
+    artifacts="$work/programs"
+    mkdir "$artifacts"
+    tar -xzf "prebuilt/linux-$arch.tar.gz" -C "$artifacts" gozar gozar-engine gozar-zlmk SHA256SUMS
+elif [[ "$mode" == --offline ]]; then
+    echo "Missing offline programs for $arch" >&2
+    exit 1
+else
     bash build.sh
 fi
-(cd bin && sha256sum -c SHA256SUMS)
+(cd "$artifacts" && sha256sum -c SHA256SUMS)
 python3 -c 'import sys; assert sys.version_info >= (3,9)'
 for tool in ip ping openssl systemctl; do command -v "$tool" >/dev/null; done
 install -d -m755 /opt/gozar /usr/local/lib/gozar
@@ -38,7 +59,7 @@ install -m755 scripts/gozar-kernel.sh /usr/local/lib/gozar/gozar-kernel
 install -m755 scripts/gozar-watchdog.sh /usr/local/lib/gozar/gozar-watchdog
 install -m644 systemd/*.service systemd/*.timer pkg/localproxy/gozar-proxy.service /etc/systemd/system/
 for file in gozar gozar-engine gozar-zlmk; do
-    install -m755 "bin/$file" "/usr/local/bin/$file.new"
+    install -m755 "$artifacts/$file" "/usr/local/bin/$file.new"
     mv -f "/usr/local/bin/$file.new" "/usr/local/bin/$file"
 done
 # Preserve the previous local login key on an upgrade, never overwrite a configured login.
@@ -105,7 +126,10 @@ base="frp_0.73.0_linux_$arch"
 if [[ "$mode" == --offline ]]; then
     cp "$base.tar.gz" "$work/frp.tgz"
 else
-    curl -fsSL --retry 2 "https://github.com/fatedier/frp/releases/download/v0.73.0/$base.tar.gz" -o "$work/frp.tgz"
+    if ! curl -fsSL --retry 2 --connect-timeout 12 --max-time 90 "https://github.com/fatedier/frp/releases/download/v0.73.0/$base.tar.gz" -o "$work/frp.tgz"; then
+        echo "Optional FRP download failed. Gozar is running. Use sudo /usr/local/bin/gozar access" >&2
+        exit 0
+    fi
 fi
 echo "$digest  $work/frp.tgz" | sha256sum -c -
 tar -xzf "$work/frp.tgz" -C "$work" "$base/frps" "$base/frpc"
